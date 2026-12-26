@@ -2,15 +2,25 @@ import { Pool, PoolClient } from 'pg';
 import { parseIntoClientConfig } from 'pg-connection-string';
 
 const connectionString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
+const basePoolOptions = {
+  max: 10,
+  connectionTimeoutMillis: 5000,
+  idleTimeoutMillis: 30_000,
+  statement_timeout: 5000,
+  query_timeout: 6000,
+};
+
 const pool = new Pool(
   connectionString
     ? {
+        ...basePoolOptions,
         ...parseIntoClientConfig(connectionString),
         ...(process.env.POSTGRES_PASSWORD
           ? { password: process.env.POSTGRES_PASSWORD }
           : {}),
       }
     : {
+        ...basePoolOptions,
         user: process.env.POSTGRES_USER,
         host: process.env.POSTGRES_HOST || 'localhost',
         database: process.env.POSTGRES_DATABASE || 'echodb',

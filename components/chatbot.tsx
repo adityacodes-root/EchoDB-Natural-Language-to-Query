@@ -149,6 +149,7 @@ export const Chatbot = ({ datasetId }: { datasetId: DatasetId }) => {
           onChange={(event) => setInput(event.target.value)}
           placeholder="Ask a follow-up question..."
           aria-label="Ask a follow-up question"
+          maxLength={500}
           disabled={loading}
           className="h-10 min-w-0 flex-1 rounded-none border-x-0 border-t-0 border-border bg-transparent text-sm shadow-none focus-visible:ring-primary"
         />

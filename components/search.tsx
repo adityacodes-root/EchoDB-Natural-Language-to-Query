@@ -38,6 +38,7 @@ export function Search({
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={handleKeyDown}
+          maxLength={500}
           rows={2}
           disabled={loading}
         />

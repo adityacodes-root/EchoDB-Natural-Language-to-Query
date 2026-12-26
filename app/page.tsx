@@ -10,12 +10,25 @@ Concept: Querying opens a focused results workspace for the selected dataset.
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowUp,
+  CheckCircle2,
+  Loader2,
+  RotateCcw,
+  ShieldAlert,
+} from "lucide-react";
+import { toast } from "sonner";
 import {
   generateChartConfig,
   generateQuery,
+  getDatasetWorkspaceStatus,
+  resetDatasetWorkspace,
   runGenerateSQLQuery,
 } from "./actions";
+import { getSqlWriteOperation, isMissingWhereClause } from "@/lib/security";
+import { Button } from "@/components/ui/button";
 import { Config, Result } from "@/lib/types";
 import { Results } from "@/components/results";
 import { SuggestedQueries } from "@/components/suggested-queries";
@@ -37,9 +50,17 @@ type OperationResult = {
   operation: string;
 };
 
+type PendingWrite = {
+  sql: string;
+  operation: string;
+  missingWhere: boolean;
+  question: string;
+};
+
 export default function Page() {
   const [datasetId, setDatasetId] = useState<DatasetId>("unicorns");
   const [inputValue, setInputValue] = useState("");
+  const [submittedQuestion, setSubmittedQuestion] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [results, setResults] = useState<Result[]>([]);
   const [columns, setColumns] = useState<string[]>([]);
@@ -52,12 +73,29 @@ export default function Page() {
   const [error, setError] = useState<string | null>(null);
   const [operationResult, setOperationResult] =
     useState<OperationResult | null>(null);
+  const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
+  const [workspaceModified, setWorkspaceModified] = useState(false);
+  const [resettingWorkspace, setResettingWorkspace] = useState(false);
   const requestId = useRef(0);
   const dataset = DATASETS[datasetId];
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [submitted]);
+
+  useEffect(() => {
+    let active = true;
+    getDatasetWorkspaceStatus(datasetId)
+      .then(({ modified }) => {
+        if (active) setWorkspaceModified(modified);
+      })
+      .catch(() => {
+        if (active) setWorkspaceModified(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [datasetId]);
 
   const clearExistingData = () => {
     setActiveQuery("");
@@ -67,13 +105,38 @@ export default function Page() {
     setChartError(null);
     setError(null);
     setOperationResult(null);
+    setPendingWrite(null);
     setChartLoading(false);
+  };
+
+  const handleResetWorkspace = async () => {
+    if (resettingWorkspace) return;
+    setResettingWorkspace(true);
+    try {
+      const { reset } = await resetDatasetWorkspace(datasetId);
+      setWorkspaceModified(false);
+      if (reset) {
+        toast.success(`Reset "${dataset.label}" to the original data.`);
+      }
+      if (submitted) {
+        returnToQuery();
+      }
+    } catch (resetError) {
+      toast.error(
+        resetError instanceof Error
+          ? resetError.message
+          : "Could not reset this dataset.",
+      );
+    } finally {
+      setResettingWorkspace(false);
+    }
   };
 
   const handleClear = () => {
     requestId.current += 1;
     setSubmitted(false);
     setInputValue("");
+    setSubmittedQuestion("");
     setLoading(false);
     clearExistingData();
   };
@@ -81,32 +144,29 @@ export default function Page() {
   const returnToQuery = () => {
     requestId.current += 1;
     setSubmitted(false);
+    setInputValue(submittedQuestion);
     setLoading(false);
     clearExistingData();
   };
 
-  const handleSubmit = async (suggestion?: string) => {
-    const question = (suggestion ?? inputValue).trim();
-    if (!question || loading) return;
-
-    const currentRequestId = ++requestId.current;
-    setInputValue(question);
-    setSubmitted(true);
-    clearExistingData();
+  const executeSql = async (
+    query: string,
+    question: string,
+    currentRequestId: number,
+    isWrite: boolean,
+  ) => {
+    setPendingWrite(null);
+    setActiveQuery(query);
     setLoading(true);
-    setLoadingStep(1);
+    setLoadingStep(2);
 
     try {
-      const query = await generateQuery(question, datasetId);
-      if (currentRequestId !== requestId.current) return;
-      if (!query.trim()) {
-        throw new Error("No SQL query was generated. Try rephrasing your question.");
-      }
-
-      setActiveQuery(query);
-      setLoadingStep(2);
       const result = await runGenerateSQLQuery(query, datasetId);
       if (currentRequestId !== requestId.current) return;
+
+      if (isWrite) {
+        setWorkspaceModified(true);
+      }
 
       if (!Array.isArray(result)) {
         setOperationResult(result);
@@ -153,6 +213,62 @@ export default function Page() {
       }
     } finally {
       if (currentRequestId === requestId.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleConfirmWrite = async () => {
+    if (!pendingWrite || loading) return;
+    const currentRequestId = ++requestId.current;
+    await executeSql(
+      pendingWrite.sql,
+      pendingWrite.question,
+      currentRequestId,
+      true,
+    );
+  };
+
+  const handleSubmit = async (suggestion?: string) => {
+    const question = (suggestion ?? inputValue).trim();
+    if (!question || loading) return;
+
+    const currentRequestId = ++requestId.current;
+    setSubmittedQuestion(question);
+    setInputValue("");
+    setSubmitted(true);
+    clearExistingData();
+    setLoading(true);
+    setLoadingStep(1);
+
+    try {
+      const query = await generateQuery(question, datasetId);
+      if (currentRequestId !== requestId.current) return;
+      if (!query.trim()) {
+        throw new Error("No SQL query was generated. Try rephrasing your question.");
+      }
+
+      const writeOp = getSqlWriteOperation(query);
+      if (writeOp) {
+        setActiveQuery(query);
+        setPendingWrite({
+          sql: query,
+          operation: writeOp,
+          missingWhere: isMissingWhereClause(query),
+          question,
+        });
+        setLoading(false);
+        return;
+      }
+
+      await executeSql(query, question, currentRequestId, false);
+    } catch (queryError) {
+      if (currentRequestId === requestId.current) {
+        setError(
+          queryError instanceof Error
+            ? queryError.message
+            : "The query could not be completed.",
+        );
         setLoading(false);
       }
     }
@@ -226,6 +342,26 @@ export default function Page() {
                   datasetId={datasetId}
                   className="mt-3 w-full"
                 />
+                {workspaceModified && (
+                  <div className="mt-2 flex items-center justify-between gap-2 border border-border bg-popover px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">
+                      Sandbox modified
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetWorkspace}
+                      disabled={resettingWorkspace}
+                      className="button-feedback inline-flex items-center gap-1.5 font-medium text-primary hover:underline disabled:opacity-50"
+                    >
+                      {resettingWorkspace ? (
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      Reset dataset
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
 
@@ -251,31 +387,82 @@ export default function Page() {
               <button
                 type="button"
                 onClick={returnToQuery}
-                className="button-feedback inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="button-feedback inline-flex min-h-11 shrink-0 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Back to query</span>
               </button>
-              <span className="hidden text-xs text-muted-foreground sm:block">
+              <span className="hidden text-xs text-muted-foreground md:block">
                 {dataset.label}
               </span>
-              <ChatbotDialog datasetId={datasetId} />
+              <div className="flex items-center gap-2">
+                {workspaceModified && (
+                  <button
+                    type="button"
+                    onClick={handleResetWorkspace}
+                    disabled={resettingWorkspace}
+                    className="button-feedback inline-flex h-10 shrink-0 items-center gap-1.5 border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
+                    title="Discard sandbox changes and restore the original table"
+                  >
+                    {resettingWorkspace ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                    )}
+                    <span className="hidden sm:inline">Reset dataset</span>
+                    <span className="sm:hidden">Reset</span>
+                  </button>
+                )}
+                <ChatbotDialog datasetId={datasetId} />
+              </div>
             </div>
 
             <div className="pt-6 sm:pt-8">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSubmit();
+                }}
+                className="mb-4 flex items-center gap-2 border border-border bg-popover p-1.5 focus-within:border-primary/60"
+                aria-label="Run another query"
+              >
+                <input
+                  type="text"
+                  value={inputValue}
+                  onChange={(event) => setInputValue(event.target.value)}
+                  maxLength={500}
+                  disabled={loading}
+                  placeholder={`Ask another question or run a CRUD command on ${dataset.label.toLowerCase()}…`}
+                  aria-label={`Ask another question about ${dataset.label}`}
+                  className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/75 disabled:opacity-50"
+                />
+                <Button
+                  type="submit"
+                  disabled={!inputValue.trim() || loading}
+                  className="h-10 shrink-0 gap-2 rounded-none px-4 text-xs"
+                >
+                  {loading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{loading ? "Working" : "Run"}</span>
+                </Button>
+              </form>
+
               <div className="mb-6 flex flex-col gap-4 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                     Your question
                   </p>
                   <h1 className="mt-2 max-w-4xl text-balance text-xl font-medium leading-7 tracking-tight sm:text-2xl">
-                    {inputValue}
+                    {submittedQuestion}
                   </h1>
                 </div>
                 {activeQuery && (
                   <QueryViewer
                     activeQuery={activeQuery}
-                    inputValue={inputValue}
+                    inputValue={submittedQuestion}
                     datasetId={datasetId}
                   />
                 )}
@@ -321,28 +508,88 @@ export default function Page() {
                 </div>
               )}
 
-              {!loading && operationResult && (
-                <div className="flex items-start gap-3 border-l-2 border-primary bg-primary/5 px-4 py-4 text-sm">
-                  <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-primary"
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <p className="font-medium">
-                      {operationResult.operation} completed
-                    </p>
-                    <p className="mt-1 text-muted-foreground">
-                      {operationResult.message}
-                      {operationResult.affectedRows !== null &&
-                        ` · ${operationResult.affectedRows} ${
-                          operationResult.affectedRows === 1 ? "row" : "rows"
-                        } affected`}
-                    </p>
+              {!loading && pendingWrite && (
+                <div className="space-y-4 border-l-2 border-primary bg-popover px-5 py-5 text-sm">
+                  <div className="flex items-start gap-3">
+                    <ShieldAlert
+                      className="mt-0.5 h-5 w-5 shrink-0 text-primary"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">
+                        Confirm {pendingWrite.operation} query
+                      </p>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                        {pendingWrite.missingWhere
+                          ? "Warning: this statement has no WHERE clause and will affect every row in your private workspace copy. "
+                          : ""}
+                        Changes run in your isolated workspace sandbox—original
+                        data stays untouched and you can reset anytime.
+                      </p>
+                    </div>
+                  </div>
+                  <pre className="max-h-60 overflow-auto border border-border bg-background px-4 py-3 font-mono text-xs leading-6 text-foreground">
+                    <code>{pendingWrite.sql}</code>
+                  </pre>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={handleConfirmWrite}
+                      className="h-9 rounded-none px-4 text-xs"
+                    >
+                      Run {pendingWrite.operation}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={returnToQuery}
+                      className="h-9 rounded-none px-4 text-xs"
+                    >
+                      Cancel
+                    </Button>
                   </div>
                 </div>
               )}
 
-              {!loading && !error && !operationResult && results.length === 0 && (
+              {!loading && operationResult && (
+                <div className="flex flex-wrap items-start justify-between gap-4 border-l-2 border-primary bg-primary/5 px-4 py-4 text-sm">
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2
+                      className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="font-medium">
+                        {operationResult.operation} completed
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        {operationResult.message}
+                        {operationResult.affectedRows !== null &&
+                          ` · ${operationResult.affectedRows} ${
+                            operationResult.affectedRows === 1 ? "row" : "rows"
+                          } affected`}
+                      </p>
+                    </div>
+                  </div>
+                  {workspaceModified && (
+                    <button
+                      type="button"
+                      onClick={handleResetWorkspace}
+                      disabled={resettingWorkspace}
+                      className="button-feedback inline-flex h-8 items-center gap-1.5 border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Reset dataset
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!loading &&
+                !error &&
+                !pendingWrite &&
+                !operationResult &&
+                results.length === 0 && (
                 <div className="border-y border-border bg-popover px-5 py-8 text-center">
                   <p className="text-sm font-medium">No matching rows</p>
                   <p className="mt-1 text-sm text-muted-foreground">
@@ -351,7 +598,11 @@ export default function Page() {
                 </div>
               )}
 
-              {!loading && !error && !operationResult && results.length > 0 && (
+              {!loading &&
+                !error &&
+                !pendingWrite &&
+                !operationResult &&
+                results.length > 0 && (
                 <Results
                   results={results}
                   chartConfig={chartConfig}
