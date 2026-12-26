@@ -38,11 +38,11 @@ Requirements: Node.js 18+, PostgreSQL, and a Google AI Studio API key.
    npm.cmd run dev
    ```
    Open [http://localhost:3000](http://localhost:3000).
-   
+
 ### Dataset Credits
 
-- **Kepler Exoplanets:** [NASA / Kaggle](https://www.kaggle.com/datasets/nasa/kepler-exoplanet-search-results) (CC0).
+- **Kepler Exoplanets:** [NASA / Kaggle](https://www.kaggle.com/datasets/nasa/kepler-exoplanet-search-results).
 - **Video Game Sales:** [GregorySmith / Kaggle](https://www.kaggle.com/datasets/gregorut/videogamesales) (License unknown).
-- **AI Engineering Repositories:** [Mansi Aggarwal / Kaggle](https://www.kaggle.com/datasets/mansiaggarwal88/ai-engineering-github-repositories) (CC BY 4.0).
+- **AI Engineering Repositories:** [Mansi Aggarwal / Kaggle](https://www.kaggle.com/datasets/mansiaggarwal88/ai-engineering-github-repositories).
 - **Pokémon Stats:** [ABCDS / Kaggle](https://www.kaggle.com/datasets/abcsds/pokemon).
 - **Unicorn Companies:** [Deep Contractor / Kaggle](https://www.kaggle.com/datasets/deepcontractor/unicorn-companies-dataset).

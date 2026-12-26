@@ -171,21 +171,21 @@ export const generateChartConfig = async (
     const { object: config } = await generateObject({
       model: google("gemini-2.5-flash"),
       system,
-      prompt: `Given the following data from a SQL query result, generate the chart config that best visualises the data and answers the users query.
-      For multiple groups use multi-lines.
+      prompt: `Given the following SQL query result, choose the chart type and configuration that best visualizes the data and answers the user's query.
 
-      Here is an example complete config:
-      export const chartConfig = {
-        type: "pie",
-        xKey: "month",
-        yKeys: ["sales", "profit", "expenses"],
-        colors: {
-          sales: "#4CAF50",    // Green for sales
-          profit: "#2196F3",   // Blue for profit
-          expenses: "#F44336"  // Red for expenses
-        },
-        legend: true
-      }
+      Chart type selection rules (do NOT default to "bar" for every query):
+      - "line": Use for trends or changes over time (years, dates, months, timestamps, generations, or any ordered numeric sequence). For multiple groups over time, set multipleLines: true, measurementColumn, and lineCategories.
+      - "area": Use for cumulative totals, volume over time, or filled magnitude trends across an ordered axis.
+      - "pie": Use for part-to-whole composition, proportions, percentages, or counts across 2 to 7 categories with a single positive quantitative column (e.g., disposition breakdown, legendary vs non-legendary, top 5 shares). Never use pie for > 7 categories, negative values, or averages/rates.
+      - "scatter": Use to show correlation or distribution between two quantitative numeric columns (e.g., attack vs defense, radius vs period, stars vs forks, NA sales vs JP sales). Both xKey and yKeys[0] MUST be numeric.
+      - "horizontalBar": Use for ranked comparisons when category labels are long (titles, company names, repository names, combined types) or when there are more than 10 categories.
+      - "bar": Use for discrete categorical comparisons with short labels and 10 or fewer categories, or grouped comparisons of multiple metrics across a few categories.
+
+      Schema requirements:
+      - xKey and every entry in yKeys must match column names present in the data verbatim.
+      - For pie, xKey is the category column and yKeys has exactly 1 numeric column.
+      - For scatter, xKey is the numeric x-axis column and yKeys has exactly 1 numeric y-axis column.
+      - Set legend to true when showing multiple series, pie slices, or categories.
 
       User Query:
       ${userQuery}
