@@ -1,79 +1,65 @@
-import { Search as SearchIcon, Send } from "lucide-react";
-import { motion } from "framer-motion";
+import { ArrowUp, Loader2 } from "lucide-react";
 import { Button } from "./ui/button";
 
 interface SearchProps {
-  handleClear: () => void;
   handleSubmit: (suggestion?: string) => Promise<void>;
   inputValue: string;
   setInputValue: (value: string) => void;
-  submitted: boolean;
+  loading: boolean;
 }
 
 export function Search({
-  handleClear,
   handleSubmit,
   inputValue,
   setInputValue,
-  submitted,
+  loading,
 }: SearchProps) {
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
       handleSubmit();
     }
   };
 
   return (
-    <motion.div
-      className="relative w-full"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: 0.2 }}
-    >
-      <div className="relative">
-        <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-neutral-400 dark:text-neutral-500" />
+    <section aria-label="Query composer" className="mt-6 w-full sm:mt-8">
+      <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.17em] text-muted-foreground">
+        Your question
+      </p>
+      <div className="border-y border-border bg-popover focus-within:border-primary/60">
         <textarea
-          className="w-full pl-12 pr-24 py-4 bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 rounded-xl shadow-sm focus:ring-2 focus:ring-primary/20 focus:border-primary dark:focus:ring-primary/20 dark:focus:border-primary transition-all resize-none"
-          placeholder="Ask a question about your data..."
+          aria-label="Ask a question about the unicorn company data"
+          className="min-h-[96px] w-full resize-y border-0 bg-transparent px-4 py-4 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground/75 focus:ring-0 sm:min-h-[84px]"
+          placeholder="Which countries have the most unicorns?"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          rows={1}
-          style={{
-            minHeight: "56px",
-            maxHeight: "200px",
-          }}
+          rows={2}
+          disabled={loading}
         />
-        <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-2">
-          {inputValue && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleClear}
-              className="h-8 px-2 text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-            >
-              Clear
-            </Button>
-          )}
+        <div className="flex items-center justify-between gap-3 border-t border-border/70 px-4 py-3">
+          <p className="hidden text-xs text-muted-foreground sm:block">
+            <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd>
+            <span className="ml-1.5">to run</span>
+            <span className="mx-2 text-border">·</span>
+            <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Shift + Enter</kbd>
+            <span className="ml-1.5 hidden sm:inline">for a new line</span>
+          </p>
           <Button
+            type="button"
             onClick={() => handleSubmit()}
-            disabled={!inputValue.trim()}
-            className="h-8 px-3 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            disabled={!inputValue.trim() || loading}
+            className="h-10 gap-2 rounded-none px-4"
           >
-            <Send className="h-4 w-4" />
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>{loading ? "Working" : "Run query"}</span>
           </Button>
         </div>
       </div>
-      {submitted && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mt-4 text-sm text-neutral-500 dark:text-neutral-400"
-        >
-          <p>Press Enter to submit, Shift + Enter for a new line</p>
-        </motion.div>
-      )}
-    </motion.div>
+    </section>
   );
 }

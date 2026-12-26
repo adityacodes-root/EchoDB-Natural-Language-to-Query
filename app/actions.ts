@@ -2,10 +2,9 @@
 
 import { Config, configSchema, explanationsSchema, Result } from "@/lib/types";
 import { google } from "@ai-sdk/google";
-import { sql } from "@vercel/postgres";
 import { generateObject } from "ai";
 import { z } from "zod";
-import { query, executeQuery } from "@/lib/db";
+import { executeQuery } from "@/lib/db";
 
 /**
  * Converts natural language input to SQL query using Gemini

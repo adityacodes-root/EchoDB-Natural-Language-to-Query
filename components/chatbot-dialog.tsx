@@ -1,18 +1,19 @@
+"use client";
+
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "./ui/dialog";
 import { Button } from "./ui/button";
-import { MessageSquare, Minimize2, Maximize2 } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 import { Chatbot } from "./chatbot";
 import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 
 export const ChatbotDialog = () => {
-  const [isMinimized, setIsMinimized] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -20,52 +21,25 @@ export const ChatbotDialog = () => {
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          size="icon"
-          className="fixed bottom-4 right-4 h-10 w-10 rounded-full shadow-lg bg-white/80 dark:bg-neutral-800/80 backdrop-blur-sm hover:bg-white dark:hover:bg-neutral-800 transition-all duration-200"
-          asChild
+          className="h-10 gap-2 rounded-none px-3 text-xs font-medium"
         >
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 400, damping: 25 }}
-          >
-            <div className="flex items-center justify-center w-full h-full">
-              <MessageSquare className="h-5 w-5" />
-            </div>
-          </motion.div>
+          <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+          <span>Follow-up chat</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[600px] h-[80vh] p-0 fixed bottom-4 right-4 top-auto translate-y-0 translate-x-0 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-right-1/2 data-[state=closed]:slide-out-to-bottom-[48%] data-[state=open]:slide-in-from-right-1/2 data-[state=open]:slide-in-from-bottom-[48%]">
-        <DialogHeader className="p-4 border-b flex flex-row items-center justify-between bg-white/50 dark:bg-neutral-800/50 backdrop-blur-sm">
-          <DialogTitle className="text-base font-medium">Unicorn Data Assistant</DialogTitle>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setIsMinimized(!isMinimized)}
-            className="h-8 w-8 hover:bg-neutral-100 dark:hover:bg-neutral-700"
-          >
-            {isMinimized ? (
-              <Maximize2 className="h-4 w-4" />
-            ) : (
-              <Minimize2 className="h-4 w-4" />
-            )}
-          </Button>
+      <DialogContent className="followup-panel left-auto right-0 top-0 grid-rows-[auto_minmax(0,1fr)] h-[100dvh] w-full max-w-[440px] translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-y-0 border-r-0 border-l border-border p-0 shadow-xl sm:rounded-none">
+        <DialogHeader className="border-b border-border bg-background px-5 py-5 pr-14 text-left">
+          <DialogTitle className="text-base font-semibold">
+            Follow-up chat
+          </DialogTitle>
+          <DialogDescription className="text-xs leading-5">
+            Ask another question about these records.
+          </DialogDescription>
         </DialogHeader>
-        <AnimatePresence>
-          {!isMinimized && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-            >
-              <Chatbot />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <div className="min-h-0 flex-1 p-4">
+          <Chatbot />
+        </div>
       </DialogContent>
     </Dialog>
   );
-}; 
+};

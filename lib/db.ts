@@ -19,16 +19,6 @@ const pool = new Pool(
       },
 );
 
-export async function query(text: string, params?: any[]) {
-  try {
-    const result = await pool.query(text, params);
-    return result.rows;
-  } catch (error) {
-    console.error('Error executing query:', error);
-    throw error;
-  }
-}
-
 export async function executeQuery(text: string, params?: any[]) {
   try {
     const result = await pool.query(text, params);

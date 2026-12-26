@@ -80,16 +80,16 @@ export function DynamicChart({
     switch (chartConfig.type) {
       case "bar":
         return (
-          <BarChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey={chartConfig.xKey}>
+          <BarChart data={chartData} margin={{ top: 12, right: 12, bottom: 8, left: 0 }}>
+            <CartesianGrid stroke="hsl(var(--border))" vertical={false} />
+            <XAxis dataKey={chartConfig.xKey} axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}>
               <Label
                 value={toTitleCase(chartConfig.xKey)}
                 offset={0}
                 position="insideBottom"
               />
             </XAxis>
-            <YAxis>
+            <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}>
               <Label
                 value={toTitleCase(chartConfig.yKeys[0])}
                 angle={-90}
@@ -97,12 +97,13 @@ export function DynamicChart({
               />
             </YAxis>
             <ChartTooltip content={<ChartTooltipContent />} />
-            {chartConfig.legend && <Legend />}
+            {chartConfig.legend && <Legend wrapperStyle={{ fontSize: 11, paddingTop: 16 }} />}
             {chartConfig.yKeys.map((key, index) => (
               <Bar
                 key={key}
                 dataKey={key}
                 fill={colors[index % colors.length]}
+                radius={[4, 4, 0, 0]}
               />
             ))}
           </BarChart>
@@ -118,10 +119,13 @@ export function DynamicChart({
           chartConfig.yKeys.includes(chartConfig.measurementColumn);
         
         return (
-          <LineChart data={useTransformedData ? data : chartData}>
-            <CartesianGrid strokeDasharray="3 3" />
+          <LineChart data={useTransformedData ? data : chartData} margin={{ top: 12, right: 12, bottom: 8, left: 0 }}>
+            <CartesianGrid stroke="hsl(var(--border))" vertical={false} />
             <XAxis
               dataKey={useTransformedData ? chartConfig.xKey : chartConfig.xKey}
+              axisLine={false}
+              tickLine={false}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
             >
               <Label
                 value={toTitleCase(
@@ -131,7 +135,7 @@ export function DynamicChart({
                 position="insideBottom"
               />
             </XAxis>
-            <YAxis>
+            <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}>
               <Label
                 value={toTitleCase(chartConfig.yKeys[0])}
                 angle={-90}
@@ -139,7 +143,7 @@ export function DynamicChart({
               />
             </YAxis>
             <ChartTooltip content={<ChartTooltipContent />} />
-            {chartConfig.legend && <Legend />}
+            {chartConfig.legend && <Legend wrapperStyle={{ fontSize: 11, paddingTop: 16 }} />}
             {useTransformedData
               ? lineFields.map((key, index) => (
                   <Line
@@ -147,6 +151,7 @@ export function DynamicChart({
                     type="monotone"
                     dataKey={key}
                     stroke={colors[index % colors.length]}
+                    strokeWidth={2}
                   />
                 ))
               : chartConfig.yKeys.map((key, index) => (
@@ -155,18 +160,19 @@ export function DynamicChart({
                     type="monotone"
                     dataKey={key}
                     stroke={colors[index % colors.length]}
+                    strokeWidth={2}
                   />
                 ))}
           </LineChart>
         );
       case "area":
         return (
-          <AreaChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey={chartConfig.xKey} />
-            <YAxis />
+          <AreaChart data={chartData} margin={{ top: 12, right: 12, bottom: 8, left: 0 }}>
+            <CartesianGrid stroke="hsl(var(--border))" vertical={false} />
+            <XAxis dataKey={chartConfig.xKey} axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
             <ChartTooltip content={<ChartTooltipContent />} />
-            {chartConfig.legend && <Legend />}
+            {chartConfig.legend && <Legend wrapperStyle={{ fontSize: 11, paddingTop: 16 }} />}
             {chartConfig.yKeys.map((key, index) => (
               <Area
                 key={key}
@@ -174,6 +180,8 @@ export function DynamicChart({
                 dataKey={key}
                 fill={colors[index % colors.length]}
                 stroke={colors[index % colors.length]}
+                fillOpacity={0.16}
+                strokeWidth={2}
               />
             ))}
           </AreaChart>
@@ -207,7 +215,7 @@ export function DynamicChart({
 
   return (
     <div className="w-full flex flex-col justify-center items-center">
-      <h2 className="text-lg font-bold mb-2">{chartConfig.title}</h2>
+      <h2 className="mb-2 text-base font-semibold tracking-tight">{chartConfig.title}</h2>
       {chartConfig && chartData.length > 0 && (
         <ChartContainer
           config={chartConfig.yKeys.reduce(
@@ -226,8 +234,8 @@ export function DynamicChart({
         </ChartContainer>
       )}
       <div className="w-full">
-        <p className="mt-4 text-sm">{chartConfig.description}</p>
-        <p className="mt-4 text-sm">{chartConfig.takeaway}</p>
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">{chartConfig.description}</p>
+        <p className="mt-2 text-sm leading-6 font-medium">{chartConfig.takeaway}</p>
       </div>
     </div>
   );
