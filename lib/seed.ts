@@ -1,30 +1,69 @@
-import { query, executeQuery } from './db';
+import "dotenv/config";
 import fs from 'fs';
 import csv from 'csv-parser';
 import path from 'path';
-import "dotenv/config"
 
 function parseDate(dateString: string): string {
-  const parts = dateString.split('/');
-  if (parts.length === 3) {
-    const month = parts[0].padStart(2, '0');
-    const day = parts[1].padStart(2, '0');
-    const year = parts[2];
-    return `${year}-${month}-${day}`;
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dateString);
+  if (!match) {
+    throw new Error(`Could not parse date: ${dateString}`);
   }
-  console.warn(`Could not parse date: ${dateString}`);
-  throw Error();
+
+  const [, month, day, year] = match;
+  return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
 export async function seed() {
-  // Drop the table if it exists
+  const { executeQuery } = await import('./db');
+  const csvFilePath = ['Unicorn_Companies.csv', 'unicorns.csv']
+    .map((fileName) => path.join(process.cwd(), fileName))
+    .find((filePath) => fs.existsSync(filePath));
+
+  if (!csvFilePath) {
+    throw new Error(
+      'Dataset not found. Place Unicorn_Companies.csv or unicorns.csv in the project root.',
+    );
+  }
+
+  const rows: Record<string, string>[] = [];
+
+  await new Promise((resolve, reject) => {
+    fs.createReadStream(csvFilePath)
+      .pipe(csv())
+      .on('data', (row: Record<string, string>) => rows.push(row))
+      .on('end', resolve)
+      .on('error', reject);
+  });
+
+  const records = rows.map((row, index) => {
+    const company = row.Company?.trim();
+    const rawValuation = row['Valuation ($B)'] || row.Valuation;
+    const valuation = Number(rawValuation?.replace(/[$,]/g, ''));
+    const investors = row['Select Investors'] || row['Select Inverstors'];
+    const requiredFields = [company, row.Country, row.City, row.Industry, investors];
+
+    if (requiredFields.some((value) => !value?.trim()) || !Number.isFinite(valuation)) {
+      throw new Error(`Invalid required data in CSV row ${index + 2}`);
+    }
+
+    return {
+      company,
+      valuation,
+      dateJoined: parseDate(row['Date Joined']),
+      country: row.Country,
+      city: row.City,
+      industry: row.Industry,
+      investors,
+    };
+  });
+
   await executeQuery(`DROP TABLE IF EXISTS unicorns;`);
   console.log('Dropped existing "unicorns" table');
 
-  const createTable = await executeQuery(`
+  await executeQuery(`
     CREATE TABLE unicorns (
       id SERIAL PRIMARY KEY,
-      company VARCHAR(255) NOT NULL UNIQUE,
+      company VARCHAR(255) NOT NULL,
       valuation DECIMAL(10, 2) NOT NULL,
       date_joined DATE,
       country VARCHAR(255) NOT NULL,
@@ -34,40 +73,42 @@ export async function seed() {
     );
   `);
 
-  console.log(`Created "unicorns" table`);
+  console.log('Created "unicorns" table');
 
-  const results: any[] = [];
-  const csvFilePath = path.join(process.cwd(), 'unicorns.csv');
-
-  await new Promise((resolve, reject) => {
-    fs.createReadStream(csvFilePath)
-      .pipe(csv())
-      .on('data', (data) => {
-        results.push(data);
-      })
-      .on('end', resolve)
-      .on('error', reject);
-  });
-
-  for (const row of results) {
-    const formattedDate = parseDate(row['Date Joined']);
-
+  for (const record of records) {
     await executeQuery(
       `INSERT INTO unicorns (company, valuation, date_joined, country, city, industry, select_investors)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [
-        row.Company,
-        parseFloat(row.Valuation),
-        formattedDate,
-        row.Country,
-        row.City,
-        row.Industry,
-        row['Select Investors']
-      ]
+        record.company,
+        record.valuation,
+        record.dateJoined,
+        record.country,
+        record.city,
+        record.industry,
+        record.investors,
+      ],
     );
   }
 
-  console.log(`Seeded ${results.length} rows into "unicorns" table`);
+  console.log(`Seeded ${records.length} rows into "unicorns" table`);
 }
 
-seed().catch(console.error);
+async function main() {
+  const { closePool } = await import('./db');
+  try {
+    await seed();
+  } catch (error) {
+    console.error('Failed to seed unicorns table:', error);
+    process.exitCode = 1;
+  } finally {
+    try {
+      await closePool();
+    } catch (error) {
+      console.error('Failed to close the database connection:', error);
+      process.exitCode = 1;
+    }
+  }
+}
+
+void main();

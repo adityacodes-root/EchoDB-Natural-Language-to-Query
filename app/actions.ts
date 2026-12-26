@@ -1,29 +1,29 @@
 "use server";
 
 import { Config, configSchema, explanationsSchema, Result } from "@/lib/types";
-import { openai } from "@ai-sdk/openai";
+import { google } from "@ai-sdk/google";
 import { sql } from "@vercel/postgres";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { query, executeQuery } from "@/lib/db";
 
 /**
- * Converts natural language input to SQL query using GPT-4
+ * Converts natural language input to SQL query using Gemini
  * @param input - Natural language query from user
  * @returns Generated SQL query as string
  */
 export const generateQuery = async (input: string) => {
   "use server";
   try {
-    // Use GPT-4 to generate SQL query from natural language
+    // Use Gemini to generate SQL query from natural language
     const result = await generateObject({
-      model: openai("gpt-4o"),
+      model: google("gemini-2.5-flash"),
       // System prompt containing database schema and rules
       system: `You are a SQL (postgres) and data visualization expert. Your job is to help the user write SQL queries to interact with the database. The table schema is as follows:
 
       unicorns (
       id SERIAL PRIMARY KEY,
-      company VARCHAR(255) NOT NULL UNIQUE,
+      company VARCHAR(255) NOT NULL,
       valuation DECIMAL(10, 2) NOT NULL,
       date_joined DATE,
       country VARCHAR(255) NOT NULL,
@@ -71,7 +71,12 @@ export const generateQuery = async (input: string) => {
     return result.object.query;
   } catch (e) {
     console.error(e);
-    throw new Error("Failed to generate query");
+    if (e instanceof Error && e.message.includes("API key not valid")) {
+      throw new Error(
+        "The Gemini API key is invalid. Update GOOGLE_GENERATIVE_AI_API_KEY in .env and restart the dev server.",
+      );
+    }
+    throw new Error("Failed to generate SQL query. Check the dev server logs.");
   }
 };
 
@@ -131,7 +136,7 @@ export const explainQuery = async (input: string, sqlQuery: string) => {
   "use server";
   try {
     const result = await generateObject({
-      model: openai("gpt-4o"),
+      model: google("gemini-2.5-flash"),
       schema: z.object({
         explanations: explanationsSchema,
       }),
@@ -139,7 +144,7 @@ export const explainQuery = async (input: string, sqlQuery: string) => {
       system: `You are a SQL (postgres) expert. Your job is to explain to the user write a SQL query you wrote to retrieve the data they asked for. The table schema is as follows:
     unicorns (
       id SERIAL PRIMARY KEY,
-      company VARCHAR(255) NOT NULL UNIQUE,
+      company VARCHAR(255) NOT NULL,
       valuation DECIMAL(10, 2) NOT NULL,
       date_joined DATE,
       country VARCHAR(255) NOT NULL,
@@ -182,9 +187,9 @@ export const generateChartConfig = async (
   const system = `You are a data visualization expert. `;
 
   try {
-    // Generate chart configuration using GPT-4
+    // Generate chart configuration using Gemini
     const { object: config } = await generateObject({
-      model: openai("gpt-4o"),
+      model: google("gemini-2.5-flash"),
       system,
       prompt: `Given the following data from a SQL query result, generate the chart config that best visualises the data and answers the users query.
       For multiple groups use multi-lines.
@@ -227,7 +232,7 @@ export const generateChartConfig = async (
 };
 
 /**
- * Handles chatbot queries by combining database access with OpenAI
+ * Handles chatbot queries by combining database access with Gemini
  * @param question - User's question about unicorn companies
  * @returns Generated response based on database data
  */
@@ -246,18 +251,15 @@ export const handleChatbotQuery = async (question: string) => {
       return "I couldn't find any data matching your question. Could you please rephrase or try a different question?";
     }
 
-    // Use OpenAI to generate a natural language response based on the data
+    // Use Gemini to generate a natural language response based on the data
     const response = await generateObject({
-      model: openai("gpt-4"),
+      model: google("gemini-2.5-flash"),
       system: `You are a helpful assistant that explains data about unicorn companies. 
       You will be given a question and the corresponding data from the database.
       Your task is to provide a clear, concise, and natural explanation of the data.
       
       Important notes:
       - Valuation is in billions of dollars (e.g., 10.0 means $10B)
-  } catch (error) {
-    console.error("Error in chatbot query:", error);
-    return "I apologize, but I encountered an error while processing your question. Please try again.";
       - When referring to countries, use full names (e.g., "United States" instead of "USA")
       - Be specific and include relevant numbers in your response
       - If the data shows trends or patterns, point them out

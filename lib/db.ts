@@ -1,21 +1,23 @@
 import { Pool } from 'pg';
+import { parseIntoClientConfig } from 'pg-connection-string';
 
-// Debug environment variables
-console.log('Database connection config:', {
-  user: process.env.POSTGRES_USER,
-  host: process.env.POSTGRES_HOST,
-  database: process.env.POSTGRES_DATABASE,
-  password: process.env.POSTGRES_PASSWORD ? '***' : undefined,
-  port: 5432,
-});
-
-const pool = new Pool({
-  user: 'postgres',
-  host: 'localhost',
-  database: 'echodb',
-  password: 'fed123',
-  port: 5432,
-});
+const connectionString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
+const pool = new Pool(
+  connectionString
+    ? {
+        ...parseIntoClientConfig(connectionString),
+        ...(process.env.POSTGRES_PASSWORD
+          ? { password: process.env.POSTGRES_PASSWORD }
+          : {}),
+      }
+    : {
+        user: process.env.POSTGRES_USER,
+        host: process.env.POSTGRES_HOST || 'localhost',
+        database: process.env.POSTGRES_DATABASE || 'echodb',
+        password: process.env.POSTGRES_PASSWORD,
+        port: Number(process.env.POSTGRES_PORT || 5432),
+      },
+);
 
 export async function query(text: string, params?: any[]) {
   try {
@@ -35,4 +37,8 @@ export async function executeQuery(text: string, params?: any[]) {
     console.error('Error executing query:', error);
     throw error;
   }
-} 
+}
+
+export async function closePool() {
+  await pool.end();
+}

@@ -92,7 +92,9 @@ export default function Page() {
         setChartConfig(generation.config);
       }
     } catch (e) {
-      toast.error("An error occurred. Please try again.");
+      toast.error(
+        e instanceof Error ? e.message : "An error occurred. Please try again.",
+      );
       setLoading(false);
     }
   };
