@@ -23,6 +23,8 @@ import { QueryViewer } from "@/components/query-viewer";
 import { Search } from "@/components/search";
 import { Header } from "@/components/header";
 import { ChatbotDialog } from "@/components/chatbot-dialog";
+import { SchemaExplorer } from "@/components/schema-explorer";
+import { UNICORNS_SCHEMA } from "@/lib/schema";
 
 type OperationResult = {
   message: string;
@@ -165,20 +167,30 @@ export default function Page() {
                   result, and inspect the SQL that produced it.
                 </p>
               </div>
-              <div className="grid grid-cols-2 border-y border-border lg:grid-cols-1" aria-label="Dataset index">
-                <div className="border-r border-border px-4 py-3 lg:border-b lg:border-r-0 lg:px-5">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Records
-                  </p>
-                  <p className="mt-1 font-mono text-lg font-medium tabular-nums">1,037</p>
+              <div>
+                <div
+                  className="grid grid-cols-2 border-y border-border lg:grid-cols-1"
+                  aria-label="Dataset index"
+                >
+                  <div className="border-r border-border px-4 py-3 lg:border-b lg:border-r-0 lg:px-5">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                      Records
+                    </p>
+                    <p className="mt-1 font-mono text-lg font-medium tabular-nums">
+                      1,037
+                    </p>
+                  </div>
+                  <div className="px-4 py-3 lg:px-5">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                      Table
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-medium">unicorns</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {UNICORNS_SCHEMA.length} fields
+                    </p>
+                  </div>
                 </div>
-                <div className="px-4 py-3 lg:px-5">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Table
-                  </p>
-                  <p className="mt-1 font-mono text-sm font-medium">unicorns</p>
-                  <p className="mt-1 text-xs text-muted-foreground">7 fields</p>
-                </div>
+                <SchemaExplorer className="mt-3 w-full" />
               </div>
             </section>
 

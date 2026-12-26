@@ -1,17 +1,28 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   Clipboard,
   Download,
+  Filter,
+  Plus,
+  Search as SearchIcon,
   Table2,
+  X,
 } from "lucide-react";
-import { Config, Result } from "@/lib/types";
+import type { Config, Result } from "@/lib/types";
+import { filterAndSortResults } from "@/lib/result-utils";
+import type { ColumnFilters, SortDirection } from "@/lib/result-utils";
 import { DynamicChart } from "./dynamic-chart";
+import { SchemaExplorer } from "./schema-explorer";
 import { toast } from "sonner";
 
 interface ResultsProps {
@@ -76,30 +87,86 @@ export function Results({
   const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [columnFilters, setColumnFilters] = useState<ColumnFilters>({});
+  const [filterColumn, setFilterColumn] = useState(columns[0] ?? "");
+  const [filterValue, setFilterValue] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sort, setSort] = useState<{
+    column: string;
+    direction: SortDirection;
+  } | null>(null);
   const tableScrollRef = useRef<HTMLDivElement>(null);
-  const totalPages = Math.max(1, Math.ceil(results.length / pageSize));
+  const filteredResults = useMemo(
+    () =>
+      filterAndSortResults(results, columns, searchTerm, columnFilters, sort),
+    [results, columns, searchTerm, columnFilters, sort],
+  );
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) || Object.keys(columnFilters).length > 0;
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredResults.length / pageSize),
+  );
   const currentPage = Math.min(page, totalPages);
   const firstRowIndex = (currentPage - 1) * pageSize;
-  const visibleRows = results.slice(firstRowIndex, firstRowIndex + pageSize);
+  const visibleRows = filteredResults.slice(
+    firstRowIndex,
+    firstRowIndex + pageSize,
+  );
 
   useEffect(() => {
     setPage(1);
-  }, [results]);
+    setSearchTerm("");
+    setColumnFilters({});
+    setFilterColumn(columns[0] ?? "");
+    setFilterValue("");
+    setFilterOpen(false);
+    setSort(null);
+  }, [results, columns]);
 
   useEffect(() => {
     tableScrollRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
-  }, [currentPage, pageSize, viewMode]);
+  }, [currentPage, pageSize, viewMode, filteredResults.length]);
+
+  const handleAddFilter = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = filterValue.trim();
+    if (!filterColumn || !value) return;
+
+    setColumnFilters((current) => ({ ...current, [filterColumn]: value }));
+    setFilterValue("");
+    setPage(1);
+  };
+
+  const handleSort = (column: string) => {
+    setSort((current) => ({
+      column,
+      direction:
+        current?.column === column && current.direction === "asc"
+          ? "desc"
+          : "asc",
+    }));
+    setPage(1);
+  };
+
+  const clearFilters = () => {
+    setSearchTerm("");
+    setColumnFilters({});
+    setFilterValue("");
+    setPage(1);
+  };
 
   const exportResults = (format: "csv" | "json") => {
     const content =
       format === "csv"
         ? [
             columns.map(csvCell).join(","),
-            ...results.map((row) =>
+            ...filteredResults.map((row) =>
               columns.map((column) => csvCell(row[column])).join(","),
             ),
           ].join("\r\n")
-        : JSON.stringify(results, null, 2);
+        : JSON.stringify(filteredResults, null, 2);
     const mimeType =
       format === "csv" ? "text/csv;charset=utf-8;" : "application/json";
     const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
@@ -112,7 +179,9 @@ export function Results({
 
   const copyRows = async () => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(results, null, 2));
+      await navigator.clipboard.writeText(
+        JSON.stringify(filteredResults, null, 2),
+      );
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
@@ -128,14 +197,18 @@ export function Results({
       <div className="flex flex-col gap-4 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div>
           <p className="font-serif text-xl tracking-tight">Result set</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {results.length.toLocaleString()}{" "}
-            {results.length === 1 ? "row" : "rows"} · {columns.length}{" "}
+          <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+            {filteredResults.length.toLocaleString()}{" "}
+            {filteredResults.length === 1 ? "row" : "rows"}
+            {hasActiveFilters &&
+              ` matching · ${results.length.toLocaleString()} total`}{" "}
+            · {columns.length}{" "}
             {columns.length === 1 ? "field" : "fields"}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <SchemaExplorer className="shrink-0" />
           <div
             className="inline-flex border-b border-border"
             role="group"
@@ -174,7 +247,7 @@ export function Results({
             type="button"
             onClick={() => exportResults("csv")}
             className="button-feedback inline-flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Download results as CSV"
+            aria-label="Download current results as CSV"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             CSV
@@ -183,7 +256,7 @@ export function Results({
             type="button"
             onClick={() => exportResults("json")}
             className="button-feedback inline-flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Download results as JSON"
+            aria-label="Download current results as JSON"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             JSON
@@ -191,7 +264,134 @@ export function Results({
         </div>
       </div>
 
-      {viewMode === "chart" ? (
+      <div className="space-y-3 border-b border-border bg-background/50 px-4 py-3 sm:px-5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Search all result fields</span>
+            <SearchIcon
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchTerm}
+              onChange={(event) => {
+                setSearchTerm(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search all result fields"
+              className="h-10 w-full border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-expanded={filterOpen}
+              onClick={() => setFilterOpen((open) => !open)}
+              className="button-feedback inline-flex h-10 items-center gap-2 border border-border px-3 text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+              Filter
+              {Object.keys(columnFilters).length > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center bg-primary px-1 text-[10px] text-primary-foreground">
+                  {Object.keys(columnFilters).length}
+                </span>
+              )}
+            </button>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="button-feedback inline-flex h-10 items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filterOpen && (
+          <form
+            onSubmit={handleAddFilter}
+            className="flex flex-col gap-2 border border-border bg-popover p-3 sm:flex-row sm:items-end"
+          >
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Field
+              <select
+                value={filterColumn}
+                onChange={(event) => setFilterColumn(event.target.value)}
+                className="h-10 border border-input bg-background px-2 text-sm font-normal normal-case tracking-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {columns.map((column) => (
+                  <option key={column} value={column}>
+                    {column.replace(/_/g, " ")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-w-0 flex-[2] flex-col gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              Contains
+              <input
+                value={filterValue}
+                onChange={(event) => setFilterValue(event.target.value)}
+                placeholder="Enter a value"
+                className="h-10 border border-input bg-background px-3 text-sm font-normal normal-case tracking-normal text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={!filterColumn || !filterValue.trim()}
+              className="button-feedback inline-flex h-10 items-center justify-center gap-1.5 bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add filter
+            </button>
+          </form>
+        )}
+
+        {Object.keys(columnFilters).length > 0 && (
+          <div className="flex flex-wrap gap-2" aria-label="Active filters">
+            {Object.entries(columnFilters).map(([column, value]) => (
+              <span
+                key={column}
+                className="inline-flex min-h-8 items-center gap-2 border border-border bg-popover px-2.5 text-xs text-foreground"
+              >
+                <span className="text-muted-foreground">
+                  {column.replace(/_/g, " ")} contains
+                </span>
+                <span className="max-w-40 truncate font-medium" title={value}>
+                  {value}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setColumnFilters((current) => {
+                      const next = { ...current };
+                      delete next[column];
+                      return next;
+                    });
+                    setPage(1);
+                  }}
+                  className="text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Remove ${column} filter`}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {filteredResults.length === 0 ? (
+        <div className="px-4 py-16 text-center sm:px-5">
+          <p className="font-serif text-lg">No matching rows</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Adjust your search or filters to see more results.
+          </p>
+        </div>
+      ) : viewMode === "chart" ? (
         <div className="results-content-enter p-4 sm:p-6">
           {chartLoading ? (
             <p className="py-16 text-center text-sm text-muted-foreground">
@@ -202,7 +402,10 @@ export function Results({
               The table is ready, but a chart could not be prepared: {chartError}
             </p>
           ) : chartConfig ? (
-            <DynamicChart chartData={results} chartConfig={chartConfig} />
+            <DynamicChart
+              chartData={filteredResults}
+              chartConfig={chartConfig}
+            />
           ) : null}
         </div>
       ) : (
@@ -213,7 +416,8 @@ export function Results({
                 <p className="text-xs text-muted-foreground" aria-live="polite">
                   Rows {firstRowIndex + 1} to{" "}
                   {firstRowIndex + visibleRows.length} of{" "}
-                  {results.length.toLocaleString()}
+                  {filteredResults.length.toLocaleString()}
+                  {hasActiveFilters && " matching"}
                 </p>
                 <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                   Rows per page
@@ -293,9 +497,32 @@ export function Results({
                     <th
                       key={column}
                       scope="col"
-                      className="whitespace-nowrap px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground sm:px-5"
+                      aria-sort={
+                        sort?.column === column
+                          ? sort.direction === "asc"
+                            ? "ascending"
+                            : "descending"
+                          : "none"
+                      }
+                      className="whitespace-nowrap px-4 py-0 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground sm:px-5"
                     >
-                      {column.replace(/_/g, " ")}
+                      <button
+                        type="button"
+                        onClick={() => handleSort(column)}
+                        className="button-feedback inline-flex min-h-11 w-full items-center justify-between gap-2 text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Sort by ${column.replace(/_/g, " ")}`}
+                      >
+                        <span>{column.replace(/_/g, " ")}</span>
+                        {sort?.column === column ? (
+                          sort.direction === "asc" ? (
+                            <ArrowUp className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                          ) : (
+                            <ArrowDown className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                          )
+                        ) : (
+                          <ArrowUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
+                        )}
+                      </button>
                     </th>
                   ))}
                 </tr>
@@ -348,7 +575,11 @@ export function Results({
           ) : (
             <Clipboard className="h-3.5 w-3.5" aria-hidden="true" />
           )}
-          {copied ? "Copied results" : "Copy rows"}
+          {copied
+            ? "Copied results"
+            : hasActiveFilters
+              ? "Copy matching rows"
+              : "Copy rows"}
         </button>
       </div>
     </section>

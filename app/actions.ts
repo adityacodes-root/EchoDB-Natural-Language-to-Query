@@ -5,6 +5,7 @@ import { google } from "@ai-sdk/google";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { executeQuery } from "@/lib/db";
+import { UNICORNS_SCHEMA_SQL } from "@/lib/schema";
 
 /**
  * Converts natural language input to SQL query using Gemini
@@ -20,16 +21,7 @@ export const generateQuery = async (input: string) => {
       // System prompt containing database schema and rules
       system: `You are a SQL (postgres) and data visualization expert. Your job is to help the user write SQL queries to interact with the database. The table schema is as follows:
 
-      unicorns (
-      id SERIAL PRIMARY KEY,
-      company VARCHAR(255) NOT NULL,
-      valuation DECIMAL(10, 2) NOT NULL,
-      date_joined DATE,
-      country VARCHAR(255) NOT NULL,
-      city VARCHAR(255) NOT NULL,
-      industry VARCHAR(255) NOT NULL,
-      select_investors TEXT NOT NULL
-    );
+    ${UNICORNS_SCHEMA_SQL}
 
     You can help with all types of SQL operations (SELECT, INSERT, UPDATE, DELETE, CREATE TABLE, DROP TABLE, etc.).
     Only ALTER, GRANT, and REVOKE operations are not allowed for safety reasons.
@@ -141,16 +133,7 @@ export const explainQuery = async (input: string, sqlQuery: string) => {
       }),
       // System prompt for explanation generation
       system: `You are a SQL (postgres) expert. Your job is to explain to the user write a SQL query you wrote to retrieve the data they asked for. The table schema is as follows:
-    unicorns (
-      id SERIAL PRIMARY KEY,
-      company VARCHAR(255) NOT NULL,
-      valuation DECIMAL(10, 2) NOT NULL,
-      date_joined DATE,
-      country VARCHAR(255) NOT NULL,
-      city VARCHAR(255) NOT NULL,
-      industry VARCHAR(255) NOT NULL,
-      select_investors TEXT NOT NULL
-    );
+    ${UNICORNS_SCHEMA_SQL}
 
     When you explain you must take a section of the query, and then explain it. Each "section" should be unique. So in a query like: "SELECT * FROM unicorns limit 20", the sections could be "SELECT *", "FROM UNICORNS", "LIMIT 20".
     If a section doesnt have any explanation, include it, but leave the explanation empty.

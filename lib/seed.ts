@@ -2,6 +2,7 @@ import "dotenv/config";
 import fs from 'fs';
 import csv from 'csv-parser';
 import path from 'path';
+import { CREATE_UNICORNS_TABLE_SQL } from './schema';
 
 function parseDate(dateString: string): string {
   const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(dateString);
@@ -60,18 +61,7 @@ export async function seed() {
   await executeQuery(`DROP TABLE IF EXISTS unicorns;`);
   console.log('Dropped existing "unicorns" table');
 
-  await executeQuery(`
-    CREATE TABLE unicorns (
-      id SERIAL PRIMARY KEY,
-      company VARCHAR(255) NOT NULL,
-      valuation DECIMAL(10, 2) NOT NULL,
-      date_joined DATE,
-      country VARCHAR(255) NOT NULL,
-      city VARCHAR(255) NOT NULL,
-      industry VARCHAR(255) NOT NULL,
-      select_investors TEXT NOT NULL
-    );
-  `);
+  await executeQuery(CREATE_UNICORNS_TABLE_SQL);
 
   console.log('Created "unicorns" table');
 
