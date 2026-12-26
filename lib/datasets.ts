@@ -251,7 +251,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
     description:
       "Explore company valuations, industries, investors, and geography.",
     promptNotes:
-      "Valuations are in billions of US dollars. select_investors is a comma-separated list. date_joined is the date the company reached unicorn status.",
+      "Valuations are in billions of US dollars. select_investors is a comma-separated list (split in PostgreSQL with unnest(string_to_array(select_investors, ','))). date_joined is the date the company reached unicorn status.",
     fields: unicornFields,
     suggestions: [
       { category: "Geography", query: "Which countries have the most unicorn companies?" },
@@ -274,7 +274,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
     description:
       "Investigate Kepler objects of interest, planet measurements, and host stars.",
     promptNotes:
-      "koi_period is orbital period in days, koi_prad is planet radius in Earth radii, koi_teq is estimated equilibrium temperature in kelvin, and koi_steff is host-star effective temperature in kelvin. koi_disposition is the literature status; do not treat candidates as confirmed planets. Columns ending in _err1 or _err2 describe measurement uncertainty.",
+      "koi_period is orbital period in days, koi_prad is planet radius in Earth radii, koi_teq is estimated equilibrium temperature in kelvin, and koi_steff is host-star effective temperature in kelvin. Exact koi_disposition values are 'CONFIRMED', 'CANDIDATE', and 'FALSE POSITIVE'; exact koi_pdisposition values are 'CANDIDATE' and 'FALSE POSITIVE'. Do not treat candidates as confirmed planets. False positive flags (koi_fpflag_nt, koi_fpflag_ss, koi_fpflag_co, koi_fpflag_ec) are integers 0 or 1. Columns ending in _err1 or _err2 describe measurement uncertainty. Note exact column spelling: kepoi_name (NOT kepi_name) and kepler_name.",
     fields: createFields(
       keplerColumns,
       keplerTypes,
@@ -337,7 +337,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
     description:
       "Compare game sales by title, genre, platform, publisher, and region.",
     promptNotes:
-      "All regional and global sales values are in millions of copies. Year can be null for records with an unknown release year. The source contains games with reported sales greater than 100,000 copies.",
+      "All regional and global sales values are in millions of copies. year ranges from 1980 to 2020 and is null for records with an unknown release year. The source contains games with reported sales greater than 100,000 copies.",
     fields: createFields(
       videoGameColumns,
       videoGameTypes,
@@ -389,7 +389,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
     description:
       "Explore open-source AI tools across agents, RAG, MCP, and vector search.",
     promptNotes:
-      "This is an August 2026 snapshot. Stars and forks reflect repository attention, not software quality. Detailed governance, release, and dependency fields are populated only when deep_enrichment_applied is true. topics, framework_stack, and detected_dependencies can contain semicolon-separated values.",
+      "This is an August 2026 snapshot. Stars and forks reflect repository attention, not software quality. deep_enrichment_applied is TEXT with exact values 'Yes' or 'No' (NOT boolean) — filter with deep_enrichment_applied = 'Yes' for enriched repositories. Detailed governance (github_health_pct, has_* booleans), release (releases_count, latest_release_date, release_cadence_days), and dependency fields are populated only when deep_enrichment_applied = 'Yes'. dependency_manifest_found is TEXT containing a filename ('package.json', 'pyproject.toml', 'requirements.txt'), 'none', or NULL (NOT boolean). maintenance_status values are 'Active', 'Maintained', 'Stale', 'Abandoned'. popularity_tier values are 'Emerging (<100)', 'Established (100-1k)', 'High (1k-10k)', 'Mega (10k+)'. license_family values are 'Permissive', 'Copyleft', 'Other/Unclear', 'None Declared'. visibility is 'public'. archived and has_* columns are BOOLEAN. topics, framework_stack, and detected_dependencies are semicolon-separated (';') — split in PostgreSQL with unnest(string_to_array(col, ';')).",
     fields: createFields(
       aiRepoColumns,
       aiRepoTypes,
@@ -406,7 +406,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
         framework_stack: "Detected frameworks associated with the repository.",
         github_health_pct: "Composite repository governance score; available for the enriched subset.",
         detected_dependencies: "Detected dependencies; available for the enriched subset.",
-        deep_enrichment_applied: "Whether the repository has detailed enrichment fields.",
+        deep_enrichment_applied: "TEXT ('Yes' or 'No'): whether the repository has detailed enrichment fields.",
       },
       {
         full_name: "microsoft/markitdown",
@@ -452,7 +452,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
     description:
       "Compare Pokémon types, generations, legendary status, and base stats.",
     promptNotes:
-      "Each row is a Pokémon entry from the source dataset; alternate forms can share a Pokédex number. Total is the sum of HP, Attack, Defense, Special Attack, Special Defense, and Speed. Type 2 may be null.",
+      "Each row is a Pokémon entry from the source dataset; alternate forms can share a pokedex_number. total is the sum of hp, attack, defense, special_attack, special_defense, and speed. type_2 may be null (single-type Pokémon). generation values are integers 1 through 6. legendary is BOOLEAN (true/false).",
     fields: pokemonFields,
     suggestions: [
       { category: "Types", query: "Which primary types (type_1) have the highest average total stats?" },

@@ -31,6 +31,9 @@ export const generateQuery = async (input: string, datasetId: DatasetId) => {
     Only ALTER, GRANT, and REVOKE operations are not allowed for safety reasons.
 
     For text matching, use case-insensitive comparisons. Preserve the selected dataset's units and null semantics.
+    Use ONLY exact column names from the schema above and respect their SQL types (TEXT vs BOOLEAN vs numeric).
+    In PostgreSQL, split delimited text columns with unnest(string_to_array(column_name, delimiter)) (never UNSTRING_SPLIT or STRING_SPLIT).
+    Guard divisions against zero with NULLIF(divisor, 0).
     When answering questions about a specific record, include its identifying column.
     Note: if the user asks for a rate, return it as a decimal. For example, 0.1 would be 10%.
     For SELECT queries, return identifying labels and quantitative values suitable for visualization when appropriate. There should be at least two columns when a useful comparison is possible.
@@ -65,12 +68,13 @@ export const runGenerateSQLQuery = async (
 ) => {
   "use server";
   const dataset = getDataset(datasetId);
-  // Safety check: Prevent unsafe operations
-  if (
-    query.trim().toLowerCase().includes("alter") ||
-    query.trim().toLowerCase().includes("grant") ||
-    query.trim().toLowerCase().includes("revoke")
-  ) {
+  // Safety check: Prevent unsafe DDL/DCL operations without blocking normal words
+  // like "alternate_forms_count" or string literals/comments containing those substrings.
+  const sanitizedSql = query
+    .replace(/--[^\n]*(?:\n|$)/g, " ")
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/'(?:''|[^'])*'/g, "''");
+  if (/\b(alter|grant|revoke)\b/i.test(sanitizedSql)) {
     throw new Error("Unsafe operations are not allowed");
   }
 
@@ -92,17 +96,27 @@ export const runGenerateSQLQuery = async (
     throw error;
   }
 
-  // Handle different types of operations
-  if (query.trim().toLowerCase().startsWith("select")) {
-    // Return rows for SELECT queries
+  // Handle different types of operations.
+  // In pg, SELECT, WITH ... SELECT, RETURNING, EXPLAIN, SHOW, TABLE, and VALUES
+  // all populate result.fields even when zero rows are returned.
+  const firstKeyword = query
+    .replace(/^(?:\s*(?:--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))+/, "")
+    .trim()
+    .split(/\s+/)[0]
+    ?.toUpperCase();
+  const returnsRows =
+    (Array.isArray(data.fields) && data.fields.length > 0) ||
+    data.command === "SELECT";
+
+  if (returnsRows) {
     return data.rows as Result[];
   }
-  
-  // Return operation status for other queries (INSERT, UPDATE, DELETE)
+
+  // Return operation status for non-returning statements (INSERT, UPDATE, DELETE, etc.)
   return {
     message: "Operation completed successfully",
     affectedRows: data.rowCount,
-    operation: query.trim().split(" ")[0].toUpperCase()
+    operation: data.command || firstKeyword || "QUERY",
   };
 };
 
