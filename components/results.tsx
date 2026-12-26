@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BarChart3,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clipboard,
   Download,
   Table2,
@@ -21,11 +23,43 @@ interface ResultsProps {
 }
 
 const formatValue = (column: string, value: string | number) => {
-  if (value === null || value === undefined) return "—";
+  if (value === null || value === undefined) return "Not listed";
   if (column === "valuation" && Number.isFinite(Number(value))) {
     return `$${Number(value).toFixed(1)}B`;
   }
+  if (/date|time/i.test(column)) {
+    const rawValue = String(value);
+    const isoDate = rawValue.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const date = isoDate
+      ? new Date(
+          Date.UTC(
+            Number(isoDate[1]),
+            Number(isoDate[2]) - 1,
+            Number(isoDate[3]),
+          ),
+        )
+      : new Date(value);
+    if (!Number.isNaN(date.getTime())) {
+      return new Intl.DateTimeFormat("en", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        ...(isoDate ? { timeZone: "UTC" } : {}),
+      }).format(date);
+    }
+  }
   return String(value);
+};
+
+const columnWidth = (column: string) => {
+  const name = column.toLowerCase();
+  if (name === "id") return "w-16";
+  if (name.includes("valuation")) return "w-28";
+  if (name.includes("date") || name.includes("time")) return "w-36";
+  if (name.includes("country") || name.includes("city")) return "w-40";
+  if (name.includes("investor")) return "w-64";
+  if (name.includes("industry")) return "w-48";
+  return "w-48";
 };
 
 const csvCell = (value: string | number | undefined) =>
@@ -40,6 +74,21 @@ export function Results({
 }: ResultsProps) {
   const [viewMode, setViewMode] = useState<"table" | "chart">("table");
   const [copied, setCopied] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const totalPages = Math.max(1, Math.ceil(results.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const firstRowIndex = (currentPage - 1) * pageSize;
+  const visibleRows = results.slice(firstRowIndex, firstRowIndex + pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [results]);
+
+  useEffect(() => {
+    tableScrollRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [currentPage, pageSize, viewMode]);
 
   const exportResults = (format: "csv" | "json") => {
     const content =
@@ -157,49 +206,129 @@ export function Results({
           ) : null}
         </div>
       ) : (
-        <div className="max-w-full overflow-x-auto">
-          <table className="min-w-full divide-y divide-border text-sm">
-            <caption className="sr-only">
-              Results from the generated database query
-            </caption>
-            <thead className="bg-background">
-              <tr>
-                {columns.map((column, index) => (
-                  <th
-                    key={column}
-                    scope="col"
-                    className={`whitespace-nowrap px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground sm:px-5 ${
-                      index === 0 ? "sticky left-0 bg-background/95" : ""
-                    }`}
+        <>
+          {totalPages > 1 && (
+            <div className="flex flex-col gap-3 border-b border-border bg-background/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground" aria-live="polite">
+                  Rows {firstRowIndex + 1} to{" "}
+                  {firstRowIndex + visibleRows.length} of{" "}
+                  {results.length.toLocaleString()}
+                </p>
+                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  Rows per page
+                  <select
+                    value={pageSize}
+                    onChange={(event) => {
+                      setPageSize(Number(event.target.value));
+                      setPage(1);
+                    }}
+                    className="h-10 border border-input bg-background px-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {column.replace(/_/g, " ")}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/70">
-              {results.map((row, rowIndex) => (
-                <tr
-                  key={rowIndex}
-                  className="transition-colors hover:bg-accent/40"
+                    {[25, 50, 100].map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div
+                className="flex items-center justify-center gap-2"
+                role="group"
+                aria-label="Table pagination"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPage((current) => Math.max(1, current - 1))}
+                  disabled={currentPage === 1}
+                  className="inline-flex min-h-11 items-center gap-1 border border-border px-3 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="Previous page"
                 >
-                  {columns.map((column, columnIndex) => (
-                    <td
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  Previous
+                </button>
+                <span className="min-w-20 text-center font-mono text-xs tabular-nums text-muted-foreground">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPage((current) => Math.min(totalPages, current + 1))
+                  }
+                  disabled={currentPage === totalPages}
+                  className="inline-flex min-h-11 items-center gap-1 border border-border px-3 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="Next page"
+                >
+                  Next
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+          {columns.length > 2 && (
+            <p className="px-4 pb-2 text-[11px] text-muted-foreground sm:hidden">
+              Swipe the table horizontally to see more columns.
+            </p>
+          )}
+          <div
+            ref={tableScrollRef}
+            className="max-h-[min(65vh,720px)] max-w-full overflow-auto"
+            role="region"
+            aria-label="Scrollable query results"
+            tabIndex={0}
+          >
+            <table className="w-full min-w-full table-fixed divide-y divide-border text-sm">
+              <caption className="sr-only">
+                Results from the generated database query
+              </caption>
+              <colgroup>
+                {columns.map((column) => (
+                  <col key={column} className={columnWidth(column)} />
+                ))}
+              </colgroup>
+              <thead className="sticky top-0 z-10 bg-background">
+                <tr>
+                  {columns.map((column) => (
+                    <th
                       key={column}
-                      className={`max-w-[360px] whitespace-nowrap px-4 py-3.5 text-sm text-foreground sm:px-5 ${
-                        columnIndex === 0
-                          ? "sticky left-0 bg-popover font-medium"
-                          : ""
-                      } ${typeof row[column] === "number" ? "font-mono text-xs tabular-nums" : ""}`}
+                      scope="col"
+                      className="whitespace-nowrap px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground sm:px-5"
                     >
-                      {formatValue(column, row[column])}
-                    </td>
+                      {column.replace(/_/g, " ")}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {visibleRows.map((row, rowIndex) => (
+                  <tr
+                    key={firstRowIndex + rowIndex}
+                    className="transition-colors hover:bg-accent/40"
+                  >
+                    {columns.map((column) => {
+                      const displayValue = formatValue(column, row[column]);
+                      return (
+                        <td
+                          key={column}
+                          className={`px-4 py-3.5 text-sm text-foreground sm:px-5 ${
+                            typeof row[column] === "number"
+                              ? "font-mono text-xs tabular-nums"
+                              : ""
+                          }`}
+                        >
+                          <span className="block truncate" title={displayValue}>
+                            {displayValue}
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <div className="flex flex-col gap-3 border-t border-border bg-background/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
