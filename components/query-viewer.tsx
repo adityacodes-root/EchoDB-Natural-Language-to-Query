@@ -11,14 +11,17 @@ import {
 import { toast } from "sonner";
 import { explainQuery } from "@/app/actions";
 import type { QueryExplanation } from "@/lib/types";
+import type { DatasetId } from "@/lib/datasets";
 import { QueryWithTooltips } from "./ui/query-with-tooltips";
 
 export const QueryViewer = ({
   activeQuery,
   inputValue,
+  datasetId,
 }: {
   activeQuery: string;
   inputValue: string;
+  datasetId: DatasetId;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [queryExplanations, setQueryExplanations] = useState<
@@ -40,7 +43,11 @@ export const QueryViewer = ({
   const handleExplainQuery = async () => {
     setLoadingExplanation(true);
     try {
-      const { explanations } = await explainQuery(inputValue, activeQuery);
+      const { explanations } = await explainQuery(
+        inputValue,
+        activeQuery,
+        datasetId,
+      );
       setQueryExplanations(explanations);
     } catch {
       toast.error("Could not explain this query. Try again.");

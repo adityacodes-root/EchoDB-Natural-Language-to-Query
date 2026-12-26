@@ -1,10 +1,10 @@
 /*
-Product: EchoDB, a natural-language PostgreSQL query tool for unicorn company records.
+Product: EchoDB, a natural-language PostgreSQL query tool for multiple datasets.
 Character: exact, archival, direct.
 World: a printed data ledger with warm paper, black ink and a terracotta ruling accent.
 Moment: a submitted question opens a focused results workspace with a persistent way back to the query.
 Signature: tabular figures and quiet terracotta rules tie record counts to SQL fields.
-Concept: Querying opens a separate reading surface for the unicorn ledger.
+Concept: Querying opens a focused results workspace for the selected dataset.
 */
 
 "use client";
@@ -24,15 +24,21 @@ import { Search } from "@/components/search";
 import { Header } from "@/components/header";
 import { ChatbotDialog } from "@/components/chatbot-dialog";
 import { SchemaExplorer } from "@/components/schema-explorer";
-import { UNICORNS_SCHEMA } from "@/lib/schema";
+import {
+  DATASETS,
+  DATASET_OPTIONS,
+  isDatasetId,
+  type DatasetId,
+} from "@/lib/datasets";
 
 type OperationResult = {
   message: string;
-  affectedRows: number;
+  affectedRows: number | null;
   operation: string;
 };
 
 export default function Page() {
+  const [datasetId, setDatasetId] = useState<DatasetId>("unicorns");
   const [inputValue, setInputValue] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [results, setResults] = useState<Result[]>([]);
@@ -47,6 +53,7 @@ export default function Page() {
   const [operationResult, setOperationResult] =
     useState<OperationResult | null>(null);
   const requestId = useRef(0);
+  const dataset = DATASETS[datasetId];
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -90,7 +97,7 @@ export default function Page() {
     setLoadingStep(1);
 
     try {
-      const query = await generateQuery(question);
+      const query = await generateQuery(question, datasetId);
       if (currentRequestId !== requestId.current) return;
       if (!query.trim()) {
         throw new Error("No SQL query was generated. Try rephrasing your question.");
@@ -98,7 +105,7 @@ export default function Page() {
 
       setActiveQuery(query);
       setLoadingStep(2);
-      const result = await runGenerateSQLQuery(query);
+      const result = await runGenerateSQLQuery(query, datasetId);
       if (currentRequestId !== requestId.current) return;
 
       if (!Array.isArray(result)) {
@@ -114,7 +121,11 @@ export default function Page() {
       if (result.length > 0) {
         setChartLoading(true);
         try {
-          const generation = await generateChartConfig(result, question);
+          const generation = await generateChartConfig(
+            result,
+            question,
+            datasetId,
+          );
           if (currentRequestId === requestId.current) {
             setChartConfig(generation.config);
           }
@@ -157,40 +168,64 @@ export default function Page() {
             <section className="grid gap-8 border-b border-border pb-8 pt-10 sm:pb-10 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-end lg:gap-12">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  Private markets / Dataset 01
+                  Data explorations / Dataset
                 </p>
                 <h1 className="mt-4 max-w-3xl text-balance font-serif text-[40px] font-normal leading-[1.02] tracking-[-0.04em] sm:text-5xl lg:text-6xl">
-                  The unicorn ledger.
+                  {dataset.label}.
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground sm:mt-5 sm:text-base sm:leading-7">
-                  1,037 company records, ready to query. Ask a question, get the
-                  result, and inspect the SQL that produced it.
+                  {dataset.description} Ask a question, get the result, and
+                  inspect the SQL that produced it.
                 </p>
               </div>
               <div>
+                <label className="mb-3 block">
+                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                    Choose a dataset
+                  </span>
+                  <select
+                    value={datasetId}
+                    onChange={(event) => {
+                      const nextDatasetId = event.target.value;
+                      if (isDatasetId(nextDatasetId)) {
+                        setDatasetId(nextDatasetId);
+                      }
+                    }}
+                    disabled={loading}
+                    className="h-11 w-full border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    {DATASET_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div
                   className="grid grid-cols-2 border-y border-border lg:grid-cols-1"
                   aria-label="Dataset index"
                 >
                   <div className="border-r border-border px-4 py-3 lg:border-b lg:border-r-0 lg:px-5">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                      Records
+                      PostgreSQL table
                     </p>
-                    <p className="mt-1 font-mono text-lg font-medium tabular-nums">
-                      1,037
+                    <p className="mt-1 font-mono text-sm font-medium">
+                      {dataset.tableName}
                     </p>
                   </div>
                   <div className="px-4 py-3 lg:px-5">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                      Table
+                      Fields
                     </p>
-                    <p className="mt-1 font-mono text-sm font-medium">unicorns</p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {UNICORNS_SCHEMA.length} fields
+                      {dataset.fields.length} available
                     </p>
                   </div>
                 </div>
-                <SchemaExplorer className="mt-3 w-full" />
+                <SchemaExplorer
+                  datasetId={datasetId}
+                  className="mt-3 w-full"
+                />
               </div>
             </section>
 
@@ -199,8 +234,13 @@ export default function Page() {
               inputValue={inputValue}
               setInputValue={setInputValue}
               loading={loading}
+              datasetLabel={dataset.label}
+              placeholder={dataset.suggestions[0]?.query ?? "Ask a question"}
             />
-            <SuggestedQueries handleSuggestionClick={handleSubmit} />
+            <SuggestedQueries
+              handleSuggestionClick={handleSubmit}
+              datasetId={datasetId}
+            />
           </>
         ) : (
           <section
@@ -217,9 +257,9 @@ export default function Page() {
                 <span>Back to query</span>
               </button>
               <span className="hidden text-xs text-muted-foreground sm:block">
-                Unicorn company records
+                {dataset.label}
               </span>
-              <ChatbotDialog />
+              <ChatbotDialog datasetId={datasetId} />
             </div>
 
             <div className="pt-6 sm:pt-8">
@@ -233,7 +273,11 @@ export default function Page() {
                   </h1>
                 </div>
                 {activeQuery && (
-                  <QueryViewer activeQuery={activeQuery} inputValue={inputValue} />
+                  <QueryViewer
+                    activeQuery={activeQuery}
+                    inputValue={inputValue}
+                    datasetId={datasetId}
+                  />
                 )}
               </div>
 
@@ -288,8 +332,11 @@ export default function Page() {
                       {operationResult.operation} completed
                     </p>
                     <p className="mt-1 text-muted-foreground">
-                      {operationResult.message} · {operationResult.affectedRows}{" "}
-                      {operationResult.affectedRows === 1 ? "row" : "rows"} affected
+                      {operationResult.message}
+                      {operationResult.affectedRows !== null &&
+                        ` · ${operationResult.affectedRows} ${
+                          operationResult.affectedRows === 1 ? "row" : "rows"
+                        } affected`}
                     </p>
                   </div>
                 </div>
@@ -311,6 +358,7 @@ export default function Page() {
                   chartLoading={chartLoading}
                   chartError={chartError}
                   columns={columns}
+                  datasetId={datasetId}
                 />
               )}
             </div>
@@ -319,7 +367,7 @@ export default function Page() {
 
         {!submitted && (
           <footer className="mt-14 flex flex-col justify-between gap-2 border-t border-border/70 pt-4 text-[10px] uppercase tracking-[0.13em] text-muted-foreground sm:flex-row sm:flex-wrap">
-            <span>EchoDB / Company records</span>
+            <span>EchoDB / {dataset.label}</span>
             <span>PostgreSQL · Natural language to SQL</span>
           </footer>
         )}

@@ -1,6 +1,6 @@
 import { Config } from "./types";
 
-type InputDataPoint = Record<string, string | number>;
+type InputDataPoint = Record<string, string | number | null>;
 
 interface TransformedDataPoint {
   [key: string]: string | number | null;

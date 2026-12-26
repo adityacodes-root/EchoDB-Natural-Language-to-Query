@@ -1,77 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight } from "lucide-react";
-
-const queryGroups = [
-  {
-    category: "Geography",
-    queries: [
-      "Which countries have the most unicorn companies?",
-      "Compare total valuation across India, China, and the United States.",
-      "Which cities have the most unicorns in the United States?",
-    ],
-  },
-  {
-    category: "Valuation",
-    queries: [
-      "Show the 10 highest-valued unicorns.",
-      "What is the average valuation by country?",
-      "Which industries have the highest total valuation?",
-    ],
-  },
-  {
-    category: "Industries",
-    queries: [
-      "How many unicorns are in each industry?",
-      "Which industries have the highest average valuation?",
-      "Compare healthcare companies across the top five countries.",
-    ],
-  },
-  {
-    category: "Investors",
-    queries: [
-      "Which investors appear most often across unicorns?",
-      "Show the unicorns backed by Sequoia Capital.",
-      "Which companies have the most listed investors?",
-    ],
-  },
-  {
-    category: "By year",
-    queries: [
-      "How many unicorns joined each year?",
-      "Which countries added the most unicorns in 2021?",
-      "Show unicorn valuations by year joined.",
-    ],
-  },
-];
-
-const featuredQueries = [
-  { category: "Geography", query: queryGroups[0].queries[0] },
-  { category: "Valuation", query: queryGroups[1].queries[0] },
-  { category: "Industries", query: queryGroups[2].queries[0] },
-  { category: "By year", query: queryGroups[4].queries[0] },
-];
-
-const categories = [
-  "Selected",
-  ...queryGroups.map(({ category }) => category),
-];
+import { DATASETS, type DatasetId } from "@/lib/datasets";
 
 export const SuggestedQueries = ({
   handleSuggestionClick,
+  datasetId,
 }: {
   handleSuggestionClick: (suggestion: string) => void;
+  datasetId: DatasetId;
 }) => {
   const [activeCategory, setActiveCategory] = useState("Selected");
+  const dataset = DATASETS[datasetId];
+  useEffect(() => {
+    setActiveCategory("Selected");
+  }, [datasetId]);
+  const categories = [
+    "Selected",
+    ...Array.from(new Set(dataset.suggestions.map(({ category }) => category))),
+  ];
   const queries =
     activeCategory === "Selected"
-      ? featuredQueries
-      : queryGroups
-          .filter(({ category }) => category === activeCategory)
-          .flatMap(({ category, queries }) =>
-            queries.map((query) => ({ category, query })),
-          );
+      ? dataset.suggestions.slice(0, 4)
+      : dataset.suggestions.filter(
+          ({ category }) => category === activeCategory,
+        );
 
   return (
     <section className="mt-12" aria-labelledby="suggestions-heading">
@@ -84,7 +38,7 @@ export const SuggestedQueries = ({
             id="suggestions-heading"
             className="mt-1 font-serif text-2xl tracking-tight"
           >
-            Start with a question
+            Explore this dataset
           </h2>
         </div>
         <div

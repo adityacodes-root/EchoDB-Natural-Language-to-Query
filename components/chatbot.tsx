@@ -5,23 +5,21 @@ import { ArrowUpRight, Loader2, Send, Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { handleChatbotQuery } from "@/app/actions";
+import { DATASETS, type DatasetId } from "@/lib/datasets";
 
 type Message = {
   role: "user" | "assistant";
   content: string;
 };
 
-const suggestedQuestions = [
-  "Which industries have the most companies?",
-  "What are the five highest-valued unicorns?",
-  "Compare total valuation by country.",
-];
-
-export const Chatbot = () => {
+export const Chatbot = ({ datasetId }: { datasetId: DatasetId }) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const suggestedQuestions = DATASETS[datasetId].suggestions
+    .slice(0, 3)
+    .map(({ query }) => query);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -37,7 +35,7 @@ export const Chatbot = () => {
     setLoading(true);
 
     try {
-      const answer = await handleChatbotQuery(question);
+      const answer = await handleChatbotQuery(question, datasetId);
       setMessages((current) => [
         ...current,
         { role: "assistant", content: answer },
@@ -72,7 +70,7 @@ export const Chatbot = () => {
               One more thing?
             </h3>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Ask a follow-up about a company, valuation, or market.
+              Ask a follow-up about {DATASETS[datasetId].label.toLowerCase()}.
             </p>
             <div className="mt-7 border-t border-border">
               {suggestedQuestions.map((question, index) => (

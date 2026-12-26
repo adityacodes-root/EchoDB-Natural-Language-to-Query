@@ -5,52 +5,35 @@ import { google } from "@ai-sdk/google";
 import { generateObject } from "ai";
 import { z } from "zod";
 import { executeQuery } from "@/lib/db";
-import { UNICORNS_SCHEMA_SQL } from "@/lib/schema";
+import { getDataset, type DatasetId, getDatasetSchemaSql } from "@/lib/datasets";
 
 /**
  * Converts natural language input to SQL query using Gemini
  * @param input - Natural language query from user
  * @returns Generated SQL query as string
  */
-export const generateQuery = async (input: string) => {
+export const generateQuery = async (input: string, datasetId: DatasetId) => {
   "use server";
   try {
+    const dataset = getDataset(datasetId);
     // Use Gemini to generate SQL query from natural language
     const result = await generateObject({
       model: google("gemini-2.5-flash"),
       // System prompt containing database schema and rules
-      system: `You are a SQL (postgres) and data visualization expert. Your job is to help the user write SQL queries to interact with the database. The table schema is as follows:
+      system: `You are a SQL (postgres) and data visualization expert. Your job is to help the user write SQL queries for the selected dataset.
 
-    ${UNICORNS_SCHEMA_SQL}
+    The selected dataset is "${dataset.label}". Its only table is:
+    ${getDatasetSchemaSql(dataset)}
+    Dataset-specific guidance: ${dataset.promptNotes}
+    Query only this selected table.
 
     You can help with all types of SQL operations (SELECT, INSERT, UPDATE, DELETE, CREATE TABLE, DROP TABLE, etc.).
     Only ALTER, GRANT, and REVOKE operations are not allowed for safety reasons.
 
-    For things like industry, company names and other string fields, use the ILIKE operator and convert both the search term and the field to lowercase using LOWER() function. For example: LOWER(industry) ILIKE LOWER('%search_term%').
-
-    Note: select_investors is a comma-separated list of investors. Trim whitespace to ensure you're grouping properly. Note, some fields may be null or have only one value.
-    When answering questions about a specific field, ensure you are selecting the identifying column (ie. what is Vercel's valuation would select company and valuation').
-
-    The industries available are:
-    - healthcare & life sciences
-    - consumer & retail
-    - financial services
-    - enterprise tech
-    - insurance
-    - media & entertainment
-    - industrials
-    - health
-
-    If the user asks for a category that is not in the list, infer based on the list above.
-
-    Note: valuation is in billions of dollars so 10b would be 10.0.
+    For text matching, use case-insensitive comparisons. Preserve the selected dataset's units and null semantics.
+    When answering questions about a specific record, include its identifying column.
     Note: if the user asks for a rate, return it as a decimal. For example, 0.1 would be 10%.
-
-    If the user asks for 'over time' data, return by year.
-
-    When searching for UK or USA, write out United Kingdom or United States respectively.
-
-    For SELECT queries, ensure they return quantitative data that can be plotted on a chart when appropriate. There should always be at least two columns. If the user asks for a single column, return the column and the count of the column. If the user asks for a rate, return the rate as a decimal. For example, 0.1 would be 10%.
+    For SELECT queries, return identifying labels and quantitative values suitable for visualization when appropriate. There should be at least two columns when a useful comparison is possible.
     `,
       // User's natural language query
       prompt: `Generate the SQL query to perform the requested operation: ${input}`,
@@ -76,8 +59,12 @@ export const generateQuery = async (input: string) => {
  * @param query - SQL query to execute
  * @returns Query results or operation status
  */
-export const runGenerateSQLQuery = async (query: string) => {
+export const runGenerateSQLQuery = async (
+  query: string,
+  datasetId: DatasetId,
+) => {
   "use server";
+  const dataset = getDataset(datasetId);
   // Safety check: Prevent unsafe operations
   if (
     query.trim().toLowerCase().includes("alter") ||
@@ -87,20 +74,22 @@ export const runGenerateSQLQuery = async (query: string) => {
     throw new Error("Unsafe operations are not allowed");
   }
 
-  let data: any;
+  let data;
   try {
     // Execute the query
     data = await executeQuery(query);
-  } catch (e: any) {
-    // Handle table creation if needed
-    if (e.message.includes('relation "unicorns" does not exist')) {
-      console.log(
-        "Table does not exist, creating and seeding it with dummy data now...",
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "42P01"
+    ) {
+      throw new Error(
+        `The "${dataset.label}" table is missing. Run npm.cmd run seed to import the datasets.`,
       );
-      throw Error("Table does not exist");
-    } else {
-      throw e;
     }
+    throw error;
   }
 
   // Handle different types of operations
@@ -123,9 +112,14 @@ export const runGenerateSQLQuery = async (query: string) => {
  * @param sqlQuery - Generated SQL query
  * @returns Structured explanation of the query
  */
-export const explainQuery = async (input: string, sqlQuery: string) => {
+export const explainQuery = async (
+  input: string,
+  sqlQuery: string,
+  datasetId: DatasetId,
+) => {
   "use server";
   try {
+    const dataset = getDataset(datasetId);
     const result = await generateObject({
       model: google("gemini-2.5-flash"),
       schema: z.object({
@@ -133,9 +127,11 @@ export const explainQuery = async (input: string, sqlQuery: string) => {
       }),
       // System prompt for explanation generation
       system: `You are a SQL (postgres) expert. Your job is to explain to the user write a SQL query you wrote to retrieve the data they asked for. The table schema is as follows:
-    ${UNICORNS_SCHEMA_SQL}
+    ${getDatasetSchemaSql(dataset)}
+    Selected dataset: ${dataset.label}.
+    Dataset-specific guidance: ${dataset.promptNotes}
 
-    When you explain you must take a section of the query, and then explain it. Each "section" should be unique. So in a query like: "SELECT * FROM unicorns limit 20", the sections could be "SELECT *", "FROM UNICORNS", "LIMIT 20".
+    When you explain you must take a section of the query, and then explain it. Each "section" should be unique. So in a query like: "SELECT * FROM ${dataset.tableName} limit 20", the sections could be "SELECT *", "FROM ${dataset.tableName}", "LIMIT 20".
     If a section doesnt have any explanation, include it, but leave the explanation empty.
 
     `,
@@ -164,9 +160,11 @@ export const explainQuery = async (input: string, sqlQuery: string) => {
 export const generateChartConfig = async (
   results: Result[],
   userQuery: string,
+  datasetId: DatasetId,
 ) => {
   "use server";
-  const system = `You are a data visualization expert. `;
+  const dataset = getDataset(datasetId);
+  const system = `You are a data visualization expert. The data comes from the ${dataset.label} dataset. ${dataset.promptNotes}`;
 
   try {
     // Generate chart configuration using Gemini
@@ -215,20 +213,24 @@ export const generateChartConfig = async (
 
 /**
  * Handles chatbot queries by combining database access with Gemini
- * @param question - User's question about unicorn companies
+ * @param question - User's question about the selected dataset
  * @returns Generated response based on database data
  */
-export const handleChatbotQuery = async (question: string) => {
+export const handleChatbotQuery = async (
+  question: string,
+  datasetId: DatasetId,
+) => {
   "use server";
   try {
+    const dataset = getDataset(datasetId);
     // First, generate a SQL query based on the question
-    const query = await generateQuery(question);
+    const query = await generateQuery(question, datasetId);
     if (!query) {
       throw new Error("Failed to generate query");
     }
 
     // Execute the query to get actual data
-    const result = await runGenerateSQLQuery(query);
+    const result = await runGenerateSQLQuery(query, datasetId);
     if (!result || (Array.isArray(result) && result.length === 0)) {
       return "I couldn't find any data matching your question. Could you please rephrase or try a different question?";
     }
@@ -236,13 +238,11 @@ export const handleChatbotQuery = async (question: string) => {
     // Use Gemini to generate a natural language response based on the data
     const response = await generateObject({
       model: google("gemini-2.5-flash"),
-      system: `You are a helpful assistant that explains data about unicorn companies. 
+      system: `You are a helpful assistant that explains data from the ${dataset.label} dataset.
       You will be given a question and the corresponding data from the database.
       Your task is to provide a clear, concise, and natural explanation of the data.
-      
-      Important notes:
-      - Valuation is in billions of dollars (e.g., 10.0 means $10B)
-      - When referring to countries, use full names (e.g., "United States" instead of "USA")
+      Dataset-specific guidance: ${dataset.promptNotes}
+      - Be precise about the units and meaning of each field.
       - Be specific and include relevant numbers in your response
       - If the data shows trends or patterns, point them out
       - Keep your response focused and to the point`,

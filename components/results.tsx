@@ -23,6 +23,7 @@ import { filterAndSortResults } from "@/lib/result-utils";
 import type { ColumnFilters, SortDirection } from "@/lib/result-utils";
 import { DynamicChart } from "./dynamic-chart";
 import { SchemaExplorer } from "./schema-explorer";
+import type { DatasetId } from "@/lib/datasets";
 import { toast } from "sonner";
 
 interface ResultsProps {
@@ -31,11 +32,20 @@ interface ResultsProps {
   chartLoading: boolean;
   chartError: string | null;
   columns: string[];
+  datasetId: DatasetId;
 }
 
-const formatValue = (column: string, value: string | number) => {
+const formatValue = (
+  column: string,
+  value: string | number | null,
+  datasetId: DatasetId,
+) => {
   if (value === null || value === undefined) return "Not listed";
-  if (column === "valuation" && Number.isFinite(Number(value))) {
+  if (
+    datasetId === "unicorns" &&
+    column === "valuation" &&
+    Number.isFinite(Number(value))
+  ) {
     return `$${Number(value).toFixed(1)}B`;
   }
   if (/date|time/i.test(column)) {
@@ -73,7 +83,7 @@ const columnWidth = (column: string) => {
   return "w-48";
 };
 
-const csvCell = (value: string | number | undefined) =>
+const csvCell = (value: string | number | null | undefined) =>
   `"${String(value ?? "").replace(/"/g, '""')}"`;
 
 export function Results({
@@ -82,6 +92,7 @@ export function Results({
   chartLoading,
   chartError,
   columns,
+  datasetId,
 }: ResultsProps) {
   const [viewMode, setViewMode] = useState<"table" | "chart">("table");
   const [copied, setCopied] = useState(false);
@@ -208,7 +219,7 @@ export function Results({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <SchemaExplorer className="shrink-0" />
+          <SchemaExplorer datasetId={datasetId} className="shrink-0" />
           <div
             className="inline-flex border-b border-border"
             role="group"
@@ -537,7 +548,11 @@ export function Results({
                     className="transition-colors hover:bg-accent/40"
                   >
                     {columns.map((column) => {
-                      const displayValue = formatValue(column, row[column]);
+                      const displayValue = formatValue(
+                        column,
+                        row[column],
+                        datasetId,
+                      );
                       return (
                         <td
                           key={column}

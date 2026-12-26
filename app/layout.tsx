@@ -6,9 +6,9 @@ import { Metadata } from "next";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: "EchoDB - The Unicorn Ledger",
+  title: "EchoDB - Natural Language SQL",
   description:
-    "Explore unicorn company data with natural-language queries and inspect the SQL behind every result.",
+    "Query datasets in natural language, explore visual results, and inspect the SQL behind every answer.",
   icons: {
     icon: [
       { url: "/logos/favicon.ico", sizes: "48x48", type: "image/x-icon" },

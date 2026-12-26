@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import { Pool, PoolClient } from 'pg';
 import { parseIntoClientConfig } from 'pg-connection-string';
 
 const connectionString = process.env.POSTGRES_URL || process.env.DATABASE_URL;
@@ -26,6 +26,27 @@ export async function executeQuery(text: string, params?: any[]) {
   } catch (error) {
     console.error('Error executing query:', error);
     throw error;
+  }
+}
+
+export async function withTransaction<T>(
+  work: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      console.error('Failed to roll back the database transaction:', rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release();
   }
 }
 

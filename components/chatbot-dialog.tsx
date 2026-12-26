@@ -12,8 +12,9 @@ import { Button } from "./ui/button";
 import { MessageSquareText } from "lucide-react";
 import { Chatbot } from "./chatbot";
 import { useState } from "react";
+import type { DatasetId } from "@/lib/datasets";
 
-export const ChatbotDialog = () => {
+export const ChatbotDialog = ({ datasetId }: { datasetId: DatasetId }) => {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -33,11 +34,11 @@ export const ChatbotDialog = () => {
             Follow-up chat
           </DialogTitle>
           <DialogDescription className="text-xs leading-5">
-            Ask another question about these records.
+            Ask another question about this dataset.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 p-4">
-          <Chatbot />
+          <Chatbot datasetId={datasetId} />
         </div>
       </DialogContent>
     </Dialog>

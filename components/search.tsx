@@ -6,6 +6,8 @@ interface SearchProps {
   inputValue: string;
   setInputValue: (value: string) => void;
   loading: boolean;
+  datasetLabel: string;
+  placeholder: string;
 }
 
 export function Search({
@@ -13,6 +15,8 @@ export function Search({
   inputValue,
   setInputValue,
   loading,
+  datasetLabel,
+  placeholder,
 }: SearchProps) {
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -28,9 +32,9 @@ export function Search({
       </p>
       <div className="border-y border-border bg-popover focus-within:border-primary/60">
         <textarea
-          aria-label="Ask a question about the unicorn company data"
+          aria-label={`Ask a question about ${datasetLabel}`}
           className="min-h-[96px] w-full resize-y border-0 bg-transparent px-4 py-4 text-base leading-7 text-foreground outline-none placeholder:text-muted-foreground/75 focus:ring-0 sm:min-h-[84px]"
-          placeholder="Which countries have the most unicorns?"
+          placeholder={placeholder}
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={handleKeyDown}

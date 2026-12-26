@@ -11,7 +11,7 @@ export type Unicorn = {
   select_investors: string;
 };
 
-export type Result = Record<string, string | number>;
+export type Result = Record<string, string | number | null>;
 
 export const explanationSchema = z.object({
   section: z.string(),

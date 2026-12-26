@@ -2,7 +2,8 @@ export type SchemaField = {
   name: string;
   sqlType: string;
   description: string;
-  example: string;
+  example?: string;
+  sourceColumn?: string;
 };
 
 export const UNICORNS_SCHEMA = [

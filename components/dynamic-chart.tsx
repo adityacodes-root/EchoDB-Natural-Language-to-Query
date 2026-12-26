@@ -55,9 +55,15 @@ export function DynamicChart({
     
     // Parse numeric values
     const parsedChartData = chartData.map((item) => {
-      const parsedItem: { [key: string]: any } = {};
+      const parsedItem: Result = {};
       for (const [key, value] of Object.entries(item)) {
-        parsedItem[key] = isNaN(Number(value)) ? value : Number(value);
+        const numericValue = Number(value);
+        parsedItem[key] =
+          value === null ||
+          value === "" ||
+          Number.isNaN(numericValue)
+            ? value
+            : numericValue;
       }
       return parsedItem;
     });
