@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">EchoDB Prompt to Syntax small-size mark</title>
+  <g fill="#B74624">
+    <rect x="16" y="72" width="112" height="32" rx="16" />
+    <rect x="16" y="152" width="88" height="32" rx="16" />
+    <path d="M136 48h24l80 80-80 80h-24l80-80z" />
+  </g>
+</svg>

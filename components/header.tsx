@@ -18,15 +18,27 @@ export const Header = ({ handleClear }: { handleClear: () => void }) => {
       <button
         type="button"
         onClick={handleClear}
-        className="group flex min-w-0 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex min-w-0 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="EchoDB home"
       >
-        <span className="font-serif text-xl tracking-tight">
+        <svg
+          viewBox="0 0 256 256"
+          className="h-7 w-7 shrink-0 text-primary"
+          aria-hidden="true"
+        >
+          <g fill="currentColor">
+            <rect x="28" y="64" width="76" height="24" rx="12" />
+            <rect x="28" y="116" width="96" height="24" rx="12" />
+            <rect x="28" y="168" width="64" height="24" rx="12" />
+            <path d="M148 64h16l64 64-64 64h-16l64-64z" />
+          </g>
+        </svg>
+        <span className="font-serif text-xl leading-none tracking-tight">
           Echo<span className="text-primary">DB</span>
         </span>
         <span className="mt-1 hidden border-l border-border pl-3 text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground sm:inline">
-            Company records / 01
-          </span>
+          Natural language → SQL
+        </span>
       </button>
       {mounted && (
         <Button

@@ -98,7 +98,7 @@ export const SuggestedQueries = ({
               type="button"
               aria-pressed={activeCategory === category}
               onClick={() => setActiveCategory(category)}
-              className={`shrink-0 border-b pb-2 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-xs ${
+              className={`button-feedback shrink-0 border-b pb-2 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-xs ${
                 activeCategory === category
                   ? "border-primary font-semibold text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -116,7 +116,7 @@ export const SuggestedQueries = ({
             key={`${category}-${query}`}
             type="button"
             onClick={() => handleSuggestionClick(query)}
-            className="group flex min-h-[76px] items-start gap-3 border-b border-border/80 py-4 text-left transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="button-feedback group flex min-h-[76px] items-start gap-3 border-b border-border/80 py-4 text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="pt-0.5 font-mono text-[10px] text-muted-foreground">
               0{index + 1}

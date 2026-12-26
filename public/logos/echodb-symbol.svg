@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">EchoDB Prompt to Syntax mark</title>
+  <g fill="#B74624">
+    <rect x="28" y="64" width="76" height="24" rx="12" />
+    <rect x="28" y="116" width="96" height="24" rx="12" />
+    <rect x="28" y="168" width="64" height="24" rx="12" />
+    <path d="M148 64h16l64 64-64 64h-16l64-64z" />
+  </g>
+</svg>

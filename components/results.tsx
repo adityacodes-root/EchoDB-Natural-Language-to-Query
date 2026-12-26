@@ -122,7 +122,7 @@ export function Results({
 
   return (
     <section
-      className="mt-8 overflow-hidden border-y border-border bg-popover"
+      className="results-content-enter mt-8 overflow-hidden border-y border-border bg-popover"
       aria-label="Query results"
     >
       <div className="flex flex-col gap-4 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -145,7 +145,7 @@ export function Results({
               type="button"
               aria-pressed={viewMode === "table"}
               onClick={() => setViewMode("table")}
-              className={`inline-flex h-9 items-center gap-2 border-b-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`button-feedback inline-flex h-9 items-center gap-2 border-b-2 px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 viewMode === "table"
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -159,7 +159,7 @@ export function Results({
               aria-pressed={viewMode === "chart"}
               disabled={!chartConfig && !chartLoading && !chartError}
               onClick={() => setViewMode("chart")}
-              className={`inline-flex h-9 items-center gap-2 border-b-2 px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`button-feedback inline-flex h-9 items-center gap-2 border-b-2 px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40 ${
                 viewMode === "chart"
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
@@ -173,7 +173,7 @@ export function Results({
           <button
             type="button"
             onClick={() => exportResults("csv")}
-            className="inline-flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="button-feedback inline-flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Download results as CSV"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -182,7 +182,7 @@ export function Results({
           <button
             type="button"
             onClick={() => exportResults("json")}
-            className="inline-flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="button-feedback inline-flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Download results as JSON"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -192,7 +192,7 @@ export function Results({
       </div>
 
       {viewMode === "chart" ? (
-        <div className="p-4 sm:p-6">
+        <div className="results-content-enter p-4 sm:p-6">
           {chartLoading ? (
             <p className="py-16 text-center text-sm text-muted-foreground">
               Preparing a chart from these results…
@@ -242,7 +242,7 @@ export function Results({
                   type="button"
                   onClick={() => setPage((current) => Math.max(1, current - 1))}
                   disabled={currentPage === 1}
-                  className="inline-flex min-h-11 items-center gap-1 border border-border px-3 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="button-feedback inline-flex min-h-11 items-center gap-1 border border-border px-3 text-xs text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Previous page"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -257,7 +257,7 @@ export function Results({
                     setPage((current) => Math.min(totalPages, current + 1))
                   }
                   disabled={currentPage === totalPages}
-                  className="inline-flex min-h-11 items-center gap-1 border border-border px-3 text-xs text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="button-feedback inline-flex min-h-11 items-center gap-1 border border-border px-3 text-xs text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Next page"
                 >
                   Next
@@ -300,7 +300,10 @@ export function Results({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/70">
+              <tbody
+                key={`${currentPage}-${pageSize}`}
+                className="table-page-enter divide-y divide-border/70"
+              >
                 {visibleRows.map((row, rowIndex) => (
                   <tr
                     key={firstRowIndex + rowIndex}
@@ -338,7 +341,7 @@ export function Results({
         <button
           type="button"
           onClick={copyRows}
-          className="inline-flex items-center gap-1.5 self-start text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:self-auto"
+          className="button-feedback inline-flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:self-auto"
         >
           {copied ? (
             <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />

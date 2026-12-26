@@ -65,6 +65,66 @@ body {
   @apply bg-background text-foreground antialiased;
 }
 
+.button-feedback {
+  transition:
+    color 150ms ease-out,
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.button-feedback:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.query-workspace-enter {
+  animation: query-workspace-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.results-content-enter,
+.sql-disclosure-enter {
+  animation: content-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.table-page-enter {
+  animation: table-page-enter 150ms ease-out;
+}
+
+.disclosure-chevron {
+  transition: transform 150ms ease-in-out;
+}
+
+@keyframes query-workspace-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes content-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes table-page-enter {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 body .followup-panel[data-state="open"] {
   animation-name: followup-enter;
   animation-duration: 240ms;
@@ -111,5 +171,9 @@ body .followup-panel[data-state="closed"] {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+
+  .button-feedback:active:not(:disabled) {
+    transform: none !important;
   }
 }

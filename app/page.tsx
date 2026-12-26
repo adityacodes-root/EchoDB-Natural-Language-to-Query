@@ -191,12 +191,15 @@ export default function Page() {
             <SuggestedQueries handleSuggestionClick={handleSubmit} />
           </>
         ) : (
-          <section className="min-h-[calc(100dvh-5rem)]" aria-live="polite">
+          <section
+            className="query-workspace-enter min-h-[calc(100dvh-5rem)]"
+            aria-live="polite"
+          >
             <div className="sticky top-0 z-30 -mx-4 flex items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
               <button
                 type="button"
                 onClick={returnToQuery}
-                className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="button-feedback inline-flex min-h-11 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Back to query</span>

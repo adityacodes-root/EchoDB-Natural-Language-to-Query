@@ -57,14 +57,14 @@ export const QueryViewer = ({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        className="flex min-h-11 w-full items-center justify-between gap-4 px-3 text-left text-xs font-medium transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="button-feedback flex min-h-11 w-full items-center justify-between gap-4 px-3 text-left text-xs font-medium hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <span className="flex min-w-0 items-center gap-2">
           <Code2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span>SQL query</span>
         </span>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
+          className={`disclosure-chevron h-4 w-4 shrink-0 text-muted-foreground ${
             expanded ? "rotate-180" : ""
           }`}
           aria-hidden="true"
@@ -72,7 +72,7 @@ export const QueryViewer = ({
       </button>
 
       {expanded && (
-        <div className="border-t border-border sm:absolute sm:right-0 sm:top-full sm:z-20 sm:mt-1 sm:w-[min(40rem,calc(100vw-2rem))] sm:border sm:bg-popover">
+        <div className="sql-disclosure-enter border-t border-border sm:absolute sm:right-0 sm:top-full sm:z-20 sm:mt-1 sm:w-[min(40rem,calc(100vw-2rem))] sm:border sm:bg-popover">
           <div className="flex items-center justify-between gap-3 px-4 py-2.5">
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
               PostgreSQL
@@ -81,7 +81,7 @@ export const QueryViewer = ({
               <button
                 type="button"
                 onClick={copyQuery}
-                className="inline-flex h-8 items-center gap-1.5 px-2 text-xs text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="button-feedback inline-flex h-8 items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {copied ? (
                   <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
@@ -94,7 +94,7 @@ export const QueryViewer = ({
                 type="button"
                 onClick={handleExplainQuery}
                 disabled={loadingExplanation}
-                className="inline-flex h-8 items-center gap-1.5 px-2 text-xs text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                className="button-feedback inline-flex h-8 items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               >
                 {loadingExplanation ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

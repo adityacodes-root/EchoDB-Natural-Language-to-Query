@@ -9,6 +9,16 @@ export const metadata: Metadata = {
   title: "EchoDB - The Unicorn Ledger",
   description:
     "Explore unicorn company data with natural-language queries and inspect the SQL behind every result.",
+  icons: {
+    icon: [
+      { url: "/logos/favicon.ico", sizes: "48x48", type: "image/x-icon" },
+      { url: "/logos/icon.svg", sizes: "256x256", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/logos/apple-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
+  manifest: "/logos/site.webmanifest",
 };
 
 export default function RootLayout({
