@@ -1,0 +1,79 @@
+name: Deploy to ECS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "components/**"
+      - "lib/**"
+      - "public/**"
+      - "Dockerfile"
+      - "package.json"
+      - "package-lock.json"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_APP_REPO: echodb-prod-app
+  ECR_SEED_REPO: echodb-prod-seed
+  ECS_CLUSTER: echodb-prod
+  ECS_SERVICE: echodb-prod-app
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node --import tsx --test lib/security.test.ts lib/result-utils.test.ts lib/byodb.test.ts
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push app image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build --target runner \
+            -t "$REGISTRY/$ECR_APP_REPO:${{ github.sha }}" \
+            -t "$REGISTRY/$ECR_APP_REPO:latest" .
+          docker push "$REGISTRY/$ECR_APP_REPO:${{ github.sha }}"
+          docker push "$REGISTRY/$ECR_APP_REPO:latest"
+
+      - name: Build and push seed image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          docker build --target seeder \
+            -t "$REGISTRY/$ECR_SEED_REPO:latest" .
+          docker push "$REGISTRY/$ECR_SEED_REPO:latest"
+
+      - name: Roll ECS service
+        run: |
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --force-new-deployment

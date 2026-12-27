@@ -10,6 +10,11 @@ const basePoolOptions = {
   query_timeout: 6000,
 };
 
+const sslConfig =
+  process.env.POSTGRES_SSL === 'true'
+    ? { rejectUnauthorized: process.env.POSTGRES_SSL_REJECT_UNAUTHORIZED !== 'false' }
+    : undefined;
+
 const pool = new Pool(
   connectionString
     ? {
@@ -18,6 +23,7 @@ const pool = new Pool(
         ...(process.env.POSTGRES_PASSWORD
           ? { password: process.env.POSTGRES_PASSWORD }
           : {}),
+        ...(sslConfig ? { ssl: sslConfig } : {}),
       }
     : {
         ...basePoolOptions,
@@ -26,6 +32,7 @@ const pool = new Pool(
         database: process.env.POSTGRES_DATABASE || 'echodb',
         password: process.env.POSTGRES_PASSWORD,
         port: Number(process.env.POSTGRES_PORT || 5432),
+        ...(sslConfig ? { ssl: sslConfig } : {}),
       },
 );
 

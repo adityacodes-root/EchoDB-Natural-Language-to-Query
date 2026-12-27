@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { MAX_CSV_BYTES, parseAndInferCsv } from "@/lib/csv-import";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import {
   WORKSPACE_COOKIE_NAME,
   WORKSPACE_TTL_DAYS,
@@ -13,14 +13,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function getRequestClientKey(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "local";
-}
-
 export async function POST(request: NextRequest) {
-  const rate = checkRateLimit(getRequestClientKey(request), "meta");
+  const rate = checkRateLimit(extractClientIp(request.headers), "meta");
   if (!rate.ok) {
     return NextResponse.json(
       { error: `Too many requests. Please wait ${rate.retryAfterSeconds}s.` },

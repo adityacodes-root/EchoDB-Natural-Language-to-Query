@@ -17,7 +17,7 @@ import type {
   ExternalTableInfo,
   SourceRef,
 } from "@/lib/data-source";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, extractClientIp } from "@/lib/rate-limit";
 import {
   MAX_CHART_SAMPLE_ROWS,
   MAX_CHAT_SAMPLE_ROWS,
@@ -107,12 +107,7 @@ async function readExternalConfig(): Promise<ExternalConnectionConfig | null> {
 }
 
 async function getClientKey(): Promise<string> {
-  const headerStore = await headers();
-  const forwardedFor = headerStore.get("x-forwarded-for");
-  if (forwardedFor) {
-    return forwardedFor.split(",")[0].trim() || "unknown";
-  }
-  return headerStore.get("x-real-ip")?.trim() || "local";
+  return extractClientIp(await headers());
 }
 
 async function enforceRateLimit(scope: "query" | "chat" | "meta") {

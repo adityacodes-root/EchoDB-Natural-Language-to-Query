@@ -65,6 +65,21 @@ export function checkRateLimit(
   return { ok: true, remaining: config.maxRequests - bucket.timestamps.length };
 }
 
+export function extractClientIp(headerSource: {
+  get(name: string): string | null;
+}): string {
+  const forwarded = headerSource.get("x-forwarded-for");
+  if (forwarded) {
+    // ALB appends the real client IP last; earlier entries can be spoofed.
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return headerSource.get("x-real-ip")?.trim() || "local";
+}
+
 export function resetRateLimitsForTest() {
   buckets.clear();
 }

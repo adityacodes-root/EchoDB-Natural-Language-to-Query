@@ -1,0 +1,12 @@
+aws_region         = "ap-south-1"
+seed_bucket_name   = "replace-with-unique-echodb-seed-bucket"
+domain_name        = "echodb.ad1tya.me"
+alert_email        = "you@example.com"
+monthly_budget_usd = 25
+use_fargate_spot   = true
+
+# Option A: DNS managed outside Route 53 ($0/mo) — paste the issued ACM cert ARN here.
+# acm_certificate_arn = "arn:aws:acm:ap-south-1:123456789012:certificate/xxxx"
+
+# Option B: DNS hosted in Route 53 (~$0.50/mo) — Terraform handles cert + DNS automatically.
+# route53_zone_id = "Z0123456789ABCDEF"

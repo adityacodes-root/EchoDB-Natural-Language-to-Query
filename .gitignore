@@ -7,3 +7,13 @@ next-env.d.ts
 *.csv
 .vscode/
 *.tsbuildinfo
+
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json

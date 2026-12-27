@@ -1,0 +1,67 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DATABASE:-echodb}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DATABASE:-echodb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  seed:
+    build:
+      context: .
+      target: seeder
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DATABASE: ${POSTGRES_DATABASE:-echodb}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DATABASE:-echodb}
+    volumes:
+      - ./Unicorn_Companies.csv:/app/Unicorn_Companies.csv:ro
+      - ./cumulative.csv:/app/cumulative.csv:ro
+      - ./vgsales.csv:/app/vgsales.csv:ro
+      - ./ai_engineering_ecosystem_intelligence.csv:/app/ai_engineering_ecosystem_intelligence.csv:ro
+      - ./Pokemon.csv:/app/Pokemon.csv:ro
+
+  app:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    environment:
+      GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:?Set GOOGLE_GENERATIVE_AI_API_KEY in .env}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DATABASE: ${POSTGRES_DATABASE:-echodb}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DATABASE:-echodb}
+      ALLOW_WRITE_QUERIES: ${ALLOW_WRITE_QUERIES:-true}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-15}
+      WORKSPACE_SECRET: ${WORKSPACE_SECRET:?Set WORKSPACE_SECRET in .env}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3001}:3000"
+
+volumes:
+  postgres_data:

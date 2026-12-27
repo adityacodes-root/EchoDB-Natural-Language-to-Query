@@ -9,7 +9,11 @@ import {
   validateSqlQuery,
   validateUserInput,
 } from "@/lib/security";
-import { checkRateLimit, resetRateLimitsForTest } from "@/lib/rate-limit";
+import {
+  checkRateLimit,
+  extractClientIp,
+  resetRateLimitsForTest,
+} from "@/lib/rate-limit";
 import {
   createWorkspaceToken,
   verifyWorkspaceToken,
@@ -183,4 +187,13 @@ test("write operation and missing WHERE detection work accurately", () => {
   assert.equal(isMissingWhereClause("UPDATE unicorns SET valuation = 2"), true);
   assert.equal(isMissingWhereClause("DELETE FROM unicorns"), true);
   assert.equal(isMissingWhereClause("DELETE FROM unicorns WHERE id = 1"), false);
+});
+
+test("extractClientIp prefers proxy-appended address and falls back cleanly", () => {
+  assert.equal(
+    extractClientIp(new Headers({ "x-forwarded-for": "1.1.1.1, 203.0.113.5" })),
+    "203.0.113.5",
+  );
+  assert.equal(extractClientIp(new Headers({ "x-real-ip": "198.51.100.2" })), "198.51.100.2");
+  assert.equal(extractClientIp(new Headers()), "local");
 });
