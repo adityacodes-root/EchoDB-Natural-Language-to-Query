@@ -277,7 +277,7 @@ export const connectExternalPostgres = async (params: {
 
   let tables: ExternalTableInfo[];
   try {
-    tables = await introspectExternalDatabase(config);
+    tables = await introspectExternalDatabase(config, { bypassCache: true });
   } catch (error) {
     console.error("External DB introspection failed:", error);
     await closeExternalPool(config);
@@ -367,6 +367,18 @@ function formatChatHistory(history: ChatTurn[] | undefined): string {
 
   if (recent.length === 0) return "";
   return `<conversation_history>\n${recent.join("\n")}\n</conversation_history>\n\n`;
+}
+
+function formatGeminiQuotaError(msg: string): string | null {
+  if (!/Quota exceeded|rate.?limit|429/i.test(msg)) return null;
+  const retryMatch = msg.match(/retry in\s+([0-9]+h)?([0-9]+m)?([0-9]+(?:\.[0-9]+)?s)?/i);
+  const retryText = retryMatch
+    ? ` Retry in ~${[retryMatch[1], retryMatch[2], !retryMatch[1] && !retryMatch[2] && retryMatch[3] ? `${Math.ceil(parseFloat(retryMatch[3]))}s` : ""].filter(Boolean).join(" ")}.`
+    : "";
+  if (/per day|daily/i.test(msg)) {
+    return `AI query limit reached.${retryText} You can still use Preview rows and Edit SQL.`;
+  }
+  return `Too many AI requests right now.${retryText || " Please wait a few seconds and try again."}`;
 }
 
 function getPgErrorInfo(error: unknown): { code?: string; message: string; column?: string } {
@@ -484,12 +496,24 @@ export const generateQuery = async (
       throw e;
     }
     console.error("generateQuery failed:", e);
-    if (e instanceof Error && e.message.includes("API key not valid")) {
-      throw new Error(
+    const msg = e instanceof Error ? e.message : "";
+    if (msg.includes("API key not valid")) {
+      throw new GuardrailError(
         "The Gemini API key is invalid. Update GOOGLE_GENERATIVE_AI_API_KEY in .env and restart the dev server.",
       );
     }
-    throw new Error("Failed to generate SQL query. Please try rephrasing your question.");
+    const quotaMessage = formatGeminiQuotaError(msg);
+    if (quotaMessage) {
+      throw new GuardrailError(quotaMessage);
+    }
+    if (/ETIMEDOUT|ECONNRESET|Connection terminated|timeout/i.test(msg)) {
+      throw new GuardrailError(
+        "Timed out reaching the database. Please try again.",
+      );
+    }
+    throw new GuardrailError(
+      "Failed to generate SQL query. Please try rephrasing your question.",
+    );
   }
 };
 
@@ -936,9 +960,17 @@ export const handleChatbotQuery = async (
       return { answer: error.message };
     }
     console.error("Error in chatbot query:", error);
+    const msg = error instanceof Error ? error.message : "";
+    const quotaMessage = formatGeminiQuotaError(msg);
+    if (quotaMessage) {
+      return { answer: quotaMessage };
+    }
+    if (/ETIMEDOUT|ECONNRESET|Connection terminated|timeout/i.test(msg)) {
+      return { answer: "Timed out reaching the database. Please try again." };
+    }
     return {
       answer:
-        "I apologize, but I encountered an error while processing your question. Please try again.",
+        "I encountered an error while processing that question. Please try again.",
     };
   }
 };

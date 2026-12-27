@@ -12,6 +12,7 @@ const MAX_EXTERNAL_TABLES = 100;
 const MAX_EXTERNAL_COLS_PER_TABLE = 60;
 const MAX_POOLS = 15;
 const POOL_IDLE_EVICT_MS = 5 * 60_000;
+const SCHEMA_CACHE_TTL_MS = 60_000;
 
 export type ExternalConnectionConfig = {
   url: string;
@@ -26,7 +27,13 @@ type CachedPool = {
   lastUsed: number;
 };
 
+type CachedSchema = {
+  tables: ExternalTableInfo[];
+  expiresAt: number;
+};
+
 const poolCache = new Map<string, CachedPool>();
+const schemaCache = new Map<string, CachedSchema>();
 
 function getEncryptionKey(): Buffer {
   const secret =
@@ -215,6 +222,12 @@ async function getExternalPool(config: ExternalConnectionConfig): Promise<Pool> 
       : undefined,
   });
 
+  pool.on("error", (err) => {
+    console.warn("External pool idle error:", err.message);
+    poolCache.delete(key);
+    schemaCache.delete(key);
+  });
+
   poolCache.set(key, { pool, lastUsed: Date.now() });
   return pool;
 }
@@ -222,6 +235,7 @@ async function getExternalPool(config: ExternalConnectionConfig): Promise<Pool> 
 export async function closeExternalPool(config: ExternalConnectionConfig | null) {
   if (!config) return;
   const key = getPoolKey(config);
+  schemaCache.delete(key);
   const entry = poolCache.get(key);
   if (entry) {
     poolCache.delete(key);
@@ -231,7 +245,16 @@ export async function closeExternalPool(config: ExternalConnectionConfig | null)
 
 export async function introspectExternalDatabase(
   config: ExternalConnectionConfig,
+  options?: { bypassCache?: boolean },
 ): Promise<ExternalTableInfo[]> {
+  const key = getPoolKey(config);
+  if (!options?.bypassCache) {
+    const cached = schemaCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.tables;
+    }
+  }
+
   const pool = await getExternalPool(config);
   const client = await pool.connect();
 
@@ -303,11 +326,18 @@ export async function introspectExternalDatabase(
       );
     }
 
-    return Array.from(tableMap.entries()).map(([tableName, entry]) => ({
+    const tables = Array.from(tableMap.entries()).map(([tableName, entry]) => ({
       tableName,
       fields: entry.fields,
       foreignKeys: entry.foreignKeys,
     }));
+
+    schemaCache.set(key, {
+      tables,
+      expiresAt: Date.now() + SCHEMA_CACHE_TTL_MS,
+    });
+
+    return tables;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
