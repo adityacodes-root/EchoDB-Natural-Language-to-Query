@@ -37,6 +37,7 @@ import { Search } from "@/components/search";
 import { Header } from "@/components/header";
 import { ChatbotDialog } from "@/components/chatbot-dialog";
 import { SchemaExplorer } from "@/components/schema-explorer";
+import { AmbientBackground } from "@/components/ambient-background";
 import {
   DATASETS,
   DATASET_OPTIONS,
@@ -275,8 +276,9 @@ export default function Page() {
   };
 
   return (
-    <main className="min-h-screen bg-background">
-      <div className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 lg:px-8">
+    <main className="relative min-h-screen">
+      <AmbientBackground dimmed={submitted} />
+      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 lg:px-8">
         <Header handleClear={handleClear} />
 
         {!submitted ? (
