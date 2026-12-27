@@ -6,20 +6,50 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { handleChatbotQuery } from "@/app/actions";
 import { DATASETS, type DatasetId } from "@/lib/datasets";
+import { toSourceRef, type ActiveSource } from "@/lib/data-source";
 
 type Message = {
   role: "user" | "assistant";
   content: string;
 };
 
-export const Chatbot = ({ datasetId }: { datasetId: DatasetId }) => {
+const GENERIC_CHAT_SUGGESTIONS = [
+  "How many rows are in this dataset?",
+  "Preview the first 10 rows.",
+  "Summarize the main numeric columns.",
+];
+
+export const Chatbot = ({
+  datasetId,
+  source,
+}: {
+  datasetId?: DatasetId;
+  source?: ActiveSource;
+}) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const suggestedQuestions = DATASETS[datasetId].suggestions
-    .slice(0, 3)
-    .map(({ query }) => query);
+  const builtin =
+    source?.kind === "builtin"
+      ? DATASETS[source.id]
+      : datasetId
+        ? DATASETS[datasetId]
+        : null;
+  const label =
+    source?.kind === "builtin"
+      ? DATASETS[source.id].label
+      : source
+        ? source.label
+        : datasetId
+          ? DATASETS[datasetId].label
+          : "this dataset";
+  const suggestedQuestions = builtin
+    ? builtin.suggestions.slice(0, 3).map(({ query }) => query)
+    : GENERIC_CHAT_SUGGESTIONS;
+  const sourceRef = source
+    ? toSourceRef(source)
+    : datasetId ?? "unicorns";
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -35,7 +65,7 @@ export const Chatbot = ({ datasetId }: { datasetId: DatasetId }) => {
     setLoading(true);
 
     try {
-      const answer = await handleChatbotQuery(question, datasetId);
+      const answer = await handleChatbotQuery(question, sourceRef);
       setMessages((current) => [
         ...current,
         { role: "assistant", content: answer },
@@ -70,7 +100,7 @@ export const Chatbot = ({ datasetId }: { datasetId: DatasetId }) => {
               One more thing?
             </h3>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Ask a follow-up about {DATASETS[datasetId].label.toLowerCase()}.
+              Ask a follow-up about {label.toLowerCase()}.
             </p>
             <div className="mt-7 border-t border-border">
               {suggestedQuestions.map((question, index) => (

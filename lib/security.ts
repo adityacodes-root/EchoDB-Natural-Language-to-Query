@@ -128,10 +128,20 @@ function stripLeadingComments(sql: string): string {
     .trim();
 }
 
+function extractCteNames(sanitizedSql: string): Set<string> {
+  const names = new Set<string>();
+  const ctePattern = /\b(?:with|,)\s+(?:recursive\s+)?("?[a-zA-Z_][a-zA-Z0-9_]*"?)\s*(?:\([^)]*\))?\s+as\s*\(/gi;
+  let match: RegExpExecArray | null;
+  while ((match = ctePattern.exec(sanitizedSql)) !== null) {
+    names.add(match[1].replace(/"/g, "").toLowerCase());
+  }
+  return names;
+}
+
 export function validateSqlQuery(
   rawSql: string,
-  allowedTableName: string,
-  options?: { allowWrites?: boolean },
+  allowedTableNames: string | string[],
+  options?: { allowWrites?: boolean; enforceAllowlist?: boolean },
 ): { ok: true; sql: string; isWrite: boolean } | { ok: false; message: string } {
   if (typeof rawSql !== "string") {
     return { ok: false, message: "Invalid SQL query." };
@@ -223,22 +233,44 @@ export function validateSqlQuery(
     };
   }
 
-  // Prevent cross-dataset table access (e.g. querying another registered table).
-  const allowedLower = allowedTableName.toLowerCase();
-  const relationPattern = /\b(?:from|join|into|update)\s+"?([a-zA-Z_][a-zA-Z0-9_]*)"?/gi;
+  const allowedList = Array.isArray(allowedTableNames)
+    ? allowedTableNames
+    : [allowedTableNames];
+  const allowedSet = new Set(allowedList.map((name) => name.toLowerCase()));
+  const cteNames = extractCteNames(sanitized);
+  const relationPattern =
+    /\b(?:from|join|into|update)\s+(?!\()(?!(?:lateral|unnest|generate_series|json_array_elements|jsonb_array_elements|json_to_recordset|jsonb_to_recordset|regexp_split_to_table|string_to_table)\s*\()(?:"([^"]+)"|([a-zA-Z_][a-zA-Z0-9_]*))/gi;
   let match: RegExpExecArray | null;
   while ((match = relationPattern.exec(sanitized)) !== null) {
-    const referenced = match[1].toLowerCase();
+    const referenced = (match[1] ?? match[2] ?? "").toLowerCase();
     if (referenced === "echodb_workspaces") {
       return {
         ok: false,
         message: "Access to internal workspace metadata is not allowed.",
       };
     }
-    if (ALL_DATASET_TABLES.has(referenced) && referenced !== allowedLower) {
+    if (cteNames.has(referenced) || referenced === "set") {
+      continue;
+    }
+    if (options?.enforceAllowlist) {
+      if (!allowedSet.has(referenced)) {
+        return {
+          ok: false,
+          message: `Queries are restricted to the selected tables (${allowedList.join(", ")}).`,
+        };
+      }
+    } else if (ALL_DATASET_TABLES.has(referenced) && !allowedSet.has(referenced)) {
       return {
         ok: false,
-        message: `Queries are restricted to the selected "${allowedTableName}" table.`,
+        message: `Queries are restricted to the selected "${allowedList[0]}" table.`,
+      };
+    } else if (
+      referenced.startsWith("csv_") &&
+      !allowedSet.has(referenced)
+    ) {
+      return {
+        ok: false,
+        message: `Queries are restricted to the selected "${allowedList[0]}" table.`,
       };
     }
   }

@@ -2,12 +2,18 @@ import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { DATASET_OPTIONS } from "@/lib/datasets";
 import { withTransaction } from "@/lib/db";
+import type { ParsedCsv } from "@/lib/csv-import";
+import { sanitizeIdentifier } from "@/lib/csv-import";
+import type { CsvDatasetSummary } from "@/lib/data-source";
+import type { SchemaField } from "@/lib/schema";
 
 export const WORKSPACE_COOKIE_NAME = "echodb_workspace";
 export const WORKSPACE_TTL_DAYS = 7;
 export const MAX_WORKSPACE_ROWS = 50_000;
+export const MAX_CSV_TABLES_PER_WORKSPACE = 10;
 
 const SCHEMA_NAME_PATTERN = /^ws_[a-f0-9]{16}$/;
+const CSV_TABLE_PATTERN = /^csv_[a-z0-9_]{1,56}$/;
 const ALLOWED_TABLE_NAMES = new Set(DATASET_OPTIONS.map((d) => d.tableName));
 const WORKSPACES_META_TABLE = "echodb_workspaces";
 
@@ -40,8 +46,12 @@ export function isValidWorkspaceSchema(schemaName: string): boolean {
   return SCHEMA_NAME_PATTERN.test(schemaName);
 }
 
+export function isValidCsvTableName(tableName: string): boolean {
+  return CSV_TABLE_PATTERN.test(tableName);
+}
+
 function assertValidTableName(tableName: string) {
-  if (!ALLOWED_TABLE_NAMES.has(tableName)) {
+  if (!ALLOWED_TABLE_NAMES.has(tableName) && !isValidCsvTableName(tableName)) {
     throw new Error(`Invalid dataset table: ${tableName}`);
   }
 }
@@ -210,7 +220,14 @@ export async function executeInWorkspace(
       if (!schemaName) {
         throw new Error("A workspace session is required for write operations.");
       }
-      await cloneTableCopyOnWrite(client, schemaName, tableName);
+      if (isValidCsvTableName(tableName)) {
+        const exists = await workspaceHasTable(client, schemaName, tableName);
+        if (!exists) {
+          throw new Error("CSV_NOT_FOUND: That uploaded CSV table no longer exists.");
+        }
+      } else {
+        await cloneTableCopyOnWrite(client, schemaName, tableName);
+      }
       await client.query(`SET LOCAL search_path TO ${quoteIdent(schemaName)}, public`);
       const result = await client.query(sql);
 
@@ -311,4 +328,192 @@ export async function cleanupInactiveWorkspaces(
     }
     return dropped;
   });
+}
+
+async function readCsvFields(
+  client: PoolClient,
+  schemaName: string,
+  tableName: string,
+): Promise<SchemaField[]> {
+  const colsRes = await client.query<{
+    column_name: string;
+    data_type: string;
+    is_nullable: string;
+  }>(
+    `SELECT column_name, data_type, is_nullable
+     FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = $2
+     ORDER BY ordinal_position`,
+    [schemaName, tableName],
+  );
+  return colsRes.rows.map((row) => ({
+    name: row.column_name,
+    sqlType: `${row.data_type.toUpperCase()}${row.is_nullable === "NO" ? " NOT NULL" : ""}`,
+    description: `${row.column_name.replace(/_/g, " ")} column from uploaded CSV.`,
+  }));
+}
+
+export async function createWorkspaceCsvDataset(
+  schemaName: string,
+  rawLabel: string,
+  parsed: ParsedCsv,
+): Promise<CsvDatasetSummary> {
+  if (!isValidWorkspaceSchema(schemaName)) {
+    throw new Error("Invalid workspace schema name.");
+  }
+
+  const label =
+    rawLabel
+      .replace(/[\u0000-\u001F\u007F]/g, "")
+      .replace(/\.csv$/i, "")
+      .trim()
+      .slice(0, 60) || "Uploaded CSV";
+
+  const slug = sanitizeIdentifier(label, "dataset").slice(0, 32);
+  const suffix = crypto.randomBytes(3).toString("hex");
+  const tableName = `csv_${slug}_${suffix}`;
+  const qSchema = quoteIdent(schemaName);
+  const qTable = quoteIdent(tableName);
+
+  return withTransaction(async (client) => {
+    await ensureWorkspaceSchema(client, schemaName);
+
+    const existingCount = await client.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM pg_tables WHERE schemaname = $1 AND tablename LIKE 'csv_%'`,
+      [schemaName],
+    );
+    if ((existingCount.rows[0]?.cnt ?? 0) >= MAX_CSV_TABLES_PER_WORKSPACE) {
+      throw new Error(
+        `You can upload up to ${MAX_CSV_TABLES_PER_WORKSPACE} CSV files per workspace. Delete one first.`,
+      );
+    }
+
+    const colDefs = parsed.fields
+      .map((f) => `${quoteIdent(f.name)} ${f.sqlType}`)
+      .join(", ");
+    await client.query(`CREATE TABLE ${qSchema}.${qTable} (${colDefs})`);
+
+    const safeLabelLiteral = label.replace(/'/g, "''");
+    await client.query(
+      `COMMENT ON TABLE ${qSchema}.${qTable} IS '${safeLabelLiteral}'`,
+    );
+
+    const colNames = parsed.columns.map(quoteIdent).join(", ");
+    const batchSize = Math.max(
+      1,
+      Math.min(400, Math.floor(50000 / parsed.columns.length)),
+    );
+
+    for (let offset = 0; offset < parsed.rows.length; offset += batchSize) {
+      const batch = parsed.rows.slice(offset, offset + batchSize);
+      const params = batch.flat();
+      const placeholders = batch
+        .map((_, rowIdx) => {
+          const base = rowIdx * parsed.columns.length;
+          return `(${parsed.columns.map((__, cIdx) => `$${base + cIdx + 1}`).join(", ")})`;
+        })
+        .join(", ");
+      await client.query(
+        `INSERT INTO ${qSchema}.${qTable} (${colNames}) VALUES ${placeholders}`,
+        params,
+      );
+    }
+
+    return {
+      tableName,
+      label,
+      rowCount: parsed.rows.length,
+      fields: parsed.fields,
+    };
+  });
+}
+
+export async function listWorkspaceCsvDatasets(
+  schemaName: string | null,
+): Promise<CsvDatasetSummary[]> {
+  if (!schemaName || !isValidWorkspaceSchema(schemaName)) return [];
+
+  return withTransaction(async (client) => {
+    const schemaExists = await client.query(
+      `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+      [schemaName],
+    );
+    if ((schemaExists.rowCount ?? 0) === 0) return [];
+
+    const tablesRes = await client.query<{
+      tablename: string;
+      comment: string | null;
+    }>(
+      `SELECT t.tablename,
+              obj_description(format('%I.%I', t.schemaname, t.tablename)::regclass, 'pg_class') AS comment
+       FROM pg_tables t
+       WHERE t.schemaname = $1 AND t.tablename LIKE 'csv_%'
+       ORDER BY t.tablename`,
+      [schemaName],
+    );
+
+    const summaries: CsvDatasetSummary[] = [];
+    for (const row of tablesRes.rows) {
+      if (!isValidCsvTableName(row.tablename)) continue;
+      const fields = await readCsvFields(client, schemaName, row.tablename);
+      const cntRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt FROM ${quoteIdent(schemaName)}.${quoteIdent(row.tablename)}`,
+      );
+      summaries.push({
+        tableName: row.tablename,
+        label: row.comment || row.tablename,
+        rowCount: cntRes.rows[0]?.cnt ?? 0,
+        fields,
+      });
+    }
+    return summaries;
+  });
+}
+
+export async function getWorkspaceCsvDataset(
+  schemaName: string | null,
+  tableName: string,
+): Promise<CsvDatasetSummary | null> {
+  if (
+    !schemaName ||
+    !isValidWorkspaceSchema(schemaName) ||
+    !isValidCsvTableName(tableName)
+  ) {
+    return null;
+  }
+
+  return withTransaction(async (client) => {
+    const exists = await workspaceHasTable(client, schemaName, tableName);
+    if (!exists) return null;
+
+    const metaRes = await client.query<{ comment: string | null }>(
+      `SELECT obj_description($1::regclass, 'pg_class') AS comment`,
+      [`${schemaName}.${tableName}`],
+    );
+    const fields = await readCsvFields(client, schemaName, tableName);
+    const cntRes = await client.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM ${quoteIdent(schemaName)}.${quoteIdent(tableName)}`,
+    );
+    return {
+      tableName,
+      label: metaRes.rows[0]?.comment || tableName,
+      rowCount: cntRes.rows[0]?.cnt ?? 0,
+      fields,
+    };
+  });
+}
+
+export async function deleteWorkspaceCsvDataset(
+  schemaName: string | null,
+  tableName: string,
+): Promise<{ deleted: boolean }> {
+  if (
+    !schemaName ||
+    !isValidWorkspaceSchema(schemaName) ||
+    !isValidCsvTableName(tableName)
+  ) {
+    return { deleted: false };
+  }
+  const { reset } = await resetWorkspaceTable(schemaName, tableName);
+  return { deleted: reset };
 }

@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { explainQuery } from "@/app/actions";
 import type { QueryExplanation } from "@/lib/types";
 import type { DatasetId } from "@/lib/datasets";
+import type { SourceRef } from "@/lib/data-source";
 import { QueryWithTooltips } from "./ui/query-with-tooltips";
 
 export const QueryViewer = ({
@@ -21,7 +22,7 @@ export const QueryViewer = ({
 }: {
   activeQuery: string;
   inputValue: string;
-  datasetId: DatasetId;
+  datasetId: DatasetId | SourceRef;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [queryExplanations, setQueryExplanations] = useState<

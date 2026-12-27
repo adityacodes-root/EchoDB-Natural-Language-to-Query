@@ -14,16 +14,22 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowUp,
+  ArrowUpRight,
   CheckCircle2,
   Loader2,
   RotateCcw,
   ShieldAlert,
+  Trash2,
+  Unplug,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  deleteCsvDataset,
+  disconnectExternalPostgres,
   generateChartConfig,
   generateQuery,
   getDatasetWorkspaceStatus,
+  listCustomSources,
   resetDatasetWorkspace,
   runGenerateSQLQuery,
 } from "./actions";
@@ -38,12 +44,82 @@ import { Header } from "@/components/header";
 import { ChatbotDialog } from "@/components/chatbot-dialog";
 import { SchemaExplorer } from "@/components/schema-explorer";
 import { AmbientBackground } from "@/components/ambient-background";
+import { ConnectSourceDialog } from "@/components/connect-source-dialog";
+import {
+  getSourceFields,
+  toSourceRef,
+  type ActiveSource,
+  type CsvDatasetSummary,
+  type ExternalTableInfo,
+} from "@/lib/data-source";
 import {
   DATASETS,
   DATASET_OPTIONS,
   isDatasetId,
-  type DatasetId,
 } from "@/lib/datasets";
+
+const CUSTOM_STARTER_QUERIES = [
+  { category: "Overview", query: "How many rows are in each table?" },
+  { category: "Preview", query: "Preview the first 25 rows." },
+  { category: "Summary", query: "Show summary counts and averages for the main numeric columns." },
+  { category: "Quality", query: "Which columns have the most missing or null values?" },
+];
+
+function buildStarterQueries(source: ActiveSource) {
+  if (source.kind !== "postgres") return CUSTOM_STARTER_QUERIES;
+
+  const active = source.tables.filter((t) =>
+    source.selectedTables.includes(t.tableName),
+  );
+  const items: Array<{ category: string; query: string }> = [];
+
+  if (active.length === 1) {
+    const t = active[0];
+    items.push({ category: "Overview", query: `How many rows are in ${t.tableName}?` });
+    items.push({ category: "Preview", query: `Preview the first 25 rows of ${t.tableName}.` });
+  } else if (active.length > 1) {
+    const fk = active.flatMap((t) => t.foreignKeys)[0];
+    if (fk) {
+      const [left, right] = fk.split("->").map((s) => s.trim().split(".")[0]);
+      items.push({
+        category: "Join",
+        query: `Join ${left} and ${right} to show counts and totals grouped by ${right}.`,
+      });
+    }
+    items.push({
+      category: "Overview",
+      query: `Compare total row counts across ${active.map((t) => t.tableName).join(", ")}.`,
+    });
+    items.push({
+      category: "Preview",
+      query: `Preview the first 20 rows of ${active[0].tableName}.`,
+    });
+  }
+
+  const numericTable = active.find((t) =>
+    t.fields.some((f) => /INT|NUMERIC|DECIMAL|DOUBLE|REAL|FLOAT/i.test(f.sqlType) && f.name !== "id"),
+  );
+  if (numericTable) {
+    const numCol = numericTable.fields.find(
+      (f) => /INT|NUMERIC|DECIMAL|DOUBLE|REAL|FLOAT/i.test(f.sqlType) && f.name !== "id" && !f.name.endsWith("_id"),
+    );
+    if (numCol) {
+      items.push({
+        category: "Summary",
+        query: `Show the top 10 rows in ${numericTable.tableName} ordered by ${numCol.name}.`,
+      });
+    }
+  }
+
+  if (items.length < 4) {
+    items.push({
+      category: "Quality",
+      query: `Which columns in ${active[0]?.tableName ?? "the database"} have missing or null values?`,
+    });
+  }
+
+  return items.slice(0, 4);
+}
 
 type OperationResult = {
   message: string;
@@ -59,7 +135,16 @@ type PendingWrite = {
 };
 
 export default function Page() {
-  const [datasetId, setDatasetId] = useState<DatasetId>("unicorns");
+  const [activeSource, setActiveSource] = useState<ActiveSource>({
+    kind: "builtin",
+    id: "unicorns",
+  });
+  const [csvDatasets, setCsvDatasets] = useState<CsvDatasetSummary[]>([]);
+  const [externalConnection, setExternalConnection] = useState<{
+    label: string;
+    allowWrites: boolean;
+    tables: ExternalTableInfo[];
+  } | null>(null);
   const [inputValue, setInputValue] = useState("");
   const [submittedQuestion, setSubmittedQuestion] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -78,7 +163,35 @@ export default function Page() {
   const [workspaceModified, setWorkspaceModified] = useState(false);
   const [resettingWorkspace, setResettingWorkspace] = useState(false);
   const requestId = useRef(0);
-  const dataset = DATASETS[datasetId];
+
+  const builtinDataset =
+    activeSource.kind === "builtin" ? DATASETS[activeSource.id] : null;
+  const sourceLabel =
+    activeSource.kind === "builtin"
+      ? DATASETS[activeSource.id].label
+      : activeSource.label;
+  const sourceDescription =
+    activeSource.kind === "builtin"
+      ? DATASETS[activeSource.id].description
+      : activeSource.kind === "csv"
+        ? "Uploaded CSV in your private sandbox with full SQL querying and CRUD support."
+        : `Connected external PostgreSQL database (${activeSource.allowWrites ? "read/write enabled" : "read-only"}).`;
+  const sourceTableLabel =
+    activeSource.kind === "builtin"
+      ? DATASETS[activeSource.id].tableName
+      : activeSource.kind === "csv"
+        ? activeSource.tableName
+        : activeSource.selectedTables.join(", ");
+  const sourceFieldCount = builtinDataset
+    ? builtinDataset.fields.length
+    : getSourceFields(activeSource).length;
+  const sourceRef = toSourceRef(activeSource);
+  const selectValue =
+    activeSource.kind === "builtin"
+      ? `builtin:${activeSource.id}`
+      : activeSource.kind === "csv"
+        ? `csv:${activeSource.tableName}`
+        : "postgres:active";
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -86,7 +199,25 @@ export default function Page() {
 
   useEffect(() => {
     let active = true;
-    getDatasetWorkspaceStatus(datasetId)
+    listCustomSources()
+      .then((data) => {
+        if (!active) return;
+        setCsvDatasets(data.csvDatasets);
+        setExternalConnection(data.externalConnection);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeSource.kind !== "builtin") {
+      setWorkspaceModified(false);
+      return;
+    }
+    let active = true;
+    getDatasetWorkspaceStatus(activeSource.id)
       .then(({ modified }) => {
         if (active) setWorkspaceModified(modified);
       })
@@ -96,7 +227,7 @@ export default function Page() {
     return () => {
       active = false;
     };
-  }, [datasetId]);
+  }, [activeSource]);
 
   const clearExistingData = () => {
     setActiveQuery("");
@@ -111,13 +242,13 @@ export default function Page() {
   };
 
   const handleResetWorkspace = async () => {
-    if (resettingWorkspace) return;
+    if (resettingWorkspace || activeSource.kind !== "builtin") return;
     setResettingWorkspace(true);
     try {
-      const { reset } = await resetDatasetWorkspace(datasetId);
+      const { reset } = await resetDatasetWorkspace(activeSource.id);
       setWorkspaceModified(false);
       if (reset) {
-        toast.success(`Reset "${dataset.label}" to the original data.`);
+        toast.success(`Reset "${sourceLabel}" to the original data.`);
       }
       if (submitted) {
         returnToQuery();
@@ -130,6 +261,85 @@ export default function Page() {
       );
     } finally {
       setResettingWorkspace(false);
+    }
+  };
+
+  const handleDeleteCsv = async () => {
+    if (activeSource.kind !== "csv" || resettingWorkspace) return;
+    setResettingWorkspace(true);
+    try {
+      await deleteCsvDataset(activeSource.tableName);
+      setCsvDatasets((current) =>
+        current.filter((item) => item.tableName !== activeSource.tableName),
+      );
+      setActiveSource({ kind: "builtin", id: "unicorns" });
+      toast.success(`Removed "${activeSource.label}".`);
+      if (submitted) returnToQuery();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not remove CSV.");
+    } finally {
+      setResettingWorkspace(false);
+    }
+  };
+
+  const handleDisconnectPostgres = async () => {
+    if (resettingWorkspace) return;
+    setResettingWorkspace(true);
+    try {
+      await disconnectExternalPostgres();
+      setExternalConnection(null);
+      setActiveSource({ kind: "builtin", id: "unicorns" });
+      toast.success("Disconnected external database.");
+      if (submitted) returnToQuery();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not disconnect database.",
+      );
+    } finally {
+      setResettingWorkspace(false);
+    }
+  };
+
+  const handleToggleExternalTable = (tableName: string) => {
+    setActiveSource((current) => {
+      if (current.kind !== "postgres") return current;
+      const isSelected = current.selectedTables.includes(tableName);
+      if (isSelected && current.selectedTables.length === 1) {
+        toast.error("Keep at least one table selected.");
+        return current;
+      }
+      const next = isSelected
+        ? current.selectedTables.filter((name) => name !== tableName)
+        : [...current.selectedTables, tableName];
+      return { ...current, selectedTables: next };
+    });
+  };
+
+  const handleSelectChange = (value: string) => {
+    if (value.startsWith("builtin:")) {
+      const id = value.slice("builtin:".length);
+      if (isDatasetId(id)) {
+        setActiveSource({ kind: "builtin", id });
+      }
+    } else if (value.startsWith("csv:")) {
+      const tableName = value.slice("csv:".length);
+      const csv = csvDatasets.find((item) => item.tableName === tableName);
+      if (csv) {
+        setActiveSource({
+          kind: "csv",
+          tableName: csv.tableName,
+          label: csv.label,
+          fields: csv.fields,
+        });
+      }
+    } else if (value === "postgres:active" && externalConnection) {
+      setActiveSource({
+        kind: "postgres",
+        label: externalConnection.label,
+        selectedTables: externalConnection.tables.slice(0, 10).map((t) => t.tableName),
+        tables: externalConnection.tables,
+        allowWrites: externalConnection.allowWrites,
+      });
     }
   };
 
@@ -162,10 +372,10 @@ export default function Page() {
     setLoadingStep(2);
 
     try {
-      const result = await runGenerateSQLQuery(query, datasetId);
+      const result = await runGenerateSQLQuery(query, sourceRef);
       if (currentRequestId !== requestId.current) return;
 
-      if (isWrite) {
+      if (isWrite && activeSource.kind === "builtin") {
         setWorkspaceModified(true);
       }
 
@@ -185,7 +395,7 @@ export default function Page() {
           const generation = await generateChartConfig(
             result,
             question,
-            datasetId,
+            sourceRef,
           );
           if (currentRequestId === requestId.current) {
             setChartConfig(generation.config);
@@ -243,7 +453,7 @@ export default function Page() {
     setLoadingStep(1);
 
     try {
-      const query = await generateQuery(question, datasetId);
+      const query = await generateQuery(question, sourceRef);
       if (currentRequestId !== requestId.current) return;
       if (!query.trim()) {
         throw new Error("No SQL query was generated. Try rephrasing your question.");
@@ -286,65 +496,173 @@ export default function Page() {
             <section className="grid gap-8 border-b border-border pb-8 pt-10 sm:pb-10 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-end lg:gap-12">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  Data explorations / Dataset
+                  Data explorations /{" "}
+                  {activeSource.kind === "builtin"
+                    ? "Dataset"
+                    : activeSource.kind === "csv"
+                      ? "Uploaded CSV"
+                      : "External DB"}
                 </p>
                 <h1 className="mt-4 max-w-3xl text-balance font-serif text-[40px] font-normal leading-[1.02] tracking-[-0.04em] sm:text-5xl lg:text-6xl">
-                  {dataset.label}.
+                  {sourceLabel}.
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground sm:mt-5 sm:text-base sm:leading-7">
-                  {dataset.description} Ask a question, get the result, and
+                  {sourceDescription} Ask a question, get the result, and
                   inspect the SQL that produced it.
                 </p>
               </div>
               <div>
-                <label className="mb-3 block">
+                <div className="mb-3">
                   <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                     Choose a dataset
                   </span>
-                  <select
-                    value={datasetId}
-                    onChange={(event) => {
-                      const nextDatasetId = event.target.value;
-                      if (isDatasetId(nextDatasetId)) {
-                        setDatasetId(nextDatasetId);
-                      }
-                    }}
-                    disabled={loading}
-                    className="h-11 w-full border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                  >
-                    {DATASET_OPTIONS.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Choose a dataset"
+                      value={selectValue}
+                      onChange={(event) => handleSelectChange(event.target.value)}
+                      disabled={loading}
+                      className="h-11 min-w-0 flex-1 border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      <optgroup label="Built-in datasets">
+                        {DATASET_OPTIONS.map((option) => (
+                          <option key={option.id} value={`builtin:${option.id}`}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {csvDatasets.length > 0 && (
+                        <optgroup label="Uploaded CSVs">
+                          {csvDatasets.map((csv) => (
+                            <option key={csv.tableName} value={`csv:${csv.tableName}`}>
+                              {csv.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {externalConnection && (
+                        <optgroup label="Connected database">
+                          <option value="postgres:active">
+                            {externalConnection.label}
+                          </option>
+                        </optgroup>
+                      )}
+                    </select>
+                    <ConnectSourceDialog
+                      onCsvUploaded={(csv) => {
+                        setCsvDatasets((current) => [...current, csv]);
+                        setActiveSource({
+                          kind: "csv",
+                          tableName: csv.tableName,
+                          label: csv.label,
+                          fields: csv.fields,
+                        });
+                      }}
+                      onPostgresConnected={({
+                        label,
+                        allowWrites,
+                        tables,
+                        selectedTables,
+                      }) => {
+                        setExternalConnection({ label, allowWrites, tables });
+                        setActiveSource({
+                          kind: "postgres",
+                          label,
+                          allowWrites,
+                          tables,
+                          selectedTables,
+                        });
+                      }}
+                    />
+                  </div>
+                </div>
                 <div
                   className="grid grid-cols-2 border-y border-border lg:grid-cols-1"
                   aria-label="Dataset index"
                 >
                   <div className="border-r border-border px-4 py-3 lg:border-b lg:border-r-0 lg:px-5">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                      PostgreSQL table
-                    </p>
-                    <p className="mt-1 font-mono text-sm font-medium">
-                      {dataset.tableName}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                        {activeSource.kind === "postgres"
+                          ? `Active tables (${activeSource.selectedTables.length} of ${activeSource.tables.length})`
+                          : "PostgreSQL table"}
+                      </p>
+                      {activeSource.kind === "postgres" &&
+                        activeSource.tables.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveSource((current) => {
+                                if (current.kind !== "postgres") return current;
+                                const allSelected =
+                                  current.selectedTables.length ===
+                                  current.tables.length;
+                                return {
+                                  ...current,
+                                  selectedTables: allSelected
+                                    ? [current.tables[0].tableName]
+                                    : current.tables.map((t) => t.tableName),
+                                };
+                              })
+                            }
+                            className="text-[10px] font-medium text-primary hover:underline"
+                          >
+                            {activeSource.selectedTables.length ===
+                            activeSource.tables.length
+                              ? "Only first"
+                              : "Select all"}
+                          </button>
+                        )}
+                    </div>
+                    {activeSource.kind === "postgres" ? (
+                      <div
+                        className="mt-2 flex flex-wrap gap-1.5"
+                        role="group"
+                        aria-label="Toggle active tables"
+                      >
+                        {activeSource.tables.map((table) => {
+                          const selected = activeSource.selectedTables.includes(
+                            table.tableName,
+                          );
+                          return (
+                            <button
+                              key={table.tableName}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() =>
+                                handleToggleExternalTable(table.tableName)
+                              }
+                              className={`border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                                selected
+                                  ? "border-primary bg-primary/10 text-foreground"
+                                  : "border-border text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {table.tableName}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p
+                        className="mt-1 truncate font-mono text-sm font-medium"
+                        title={sourceTableLabel}
+                      >
+                        {sourceTableLabel}
+                      </p>
+                    )}
                   </div>
                   <div className="px-4 py-3 lg:px-5">
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                       Fields
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {dataset.fields.length} available
+                      {sourceFieldCount} available
                     </p>
                   </div>
                 </div>
-                <SchemaExplorer
-                  datasetId={datasetId}
-                  className="mt-3 w-full"
-                />
-                {workspaceModified && (
+                <SchemaExplorer source={activeSource} className="mt-3 w-full" />
+                {activeSource.kind === "builtin" && workspaceModified && (
                   <div className="mt-2 flex items-center justify-between gap-2 border border-border bg-popover px-3 py-2 text-xs">
                     <span className="text-muted-foreground">
                       Sandbox modified
@@ -364,6 +682,36 @@ export default function Page() {
                     </button>
                   </div>
                 )}
+                {activeSource.kind === "csv" && (
+                  <div className="mt-2 flex items-center justify-between gap-2 border border-border bg-popover px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">Uploaded CSV</span>
+                    <button
+                      type="button"
+                      onClick={handleDeleteCsv}
+                      disabled={resettingWorkspace}
+                      className="button-feedback inline-flex items-center gap-1.5 font-medium text-destructive hover:underline disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Remove
+                    </button>
+                  </div>
+                )}
+                {activeSource.kind === "postgres" && (
+                  <div className="mt-2 flex items-center justify-between gap-2 border border-border bg-popover px-3 py-2 text-xs">
+                    <span className="text-muted-foreground">
+                      {activeSource.allowWrites ? "Read / Write" : "Read-only"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectPostgres}
+                      disabled={resettingWorkspace}
+                      className="button-feedback inline-flex items-center gap-1.5 font-medium text-destructive hover:underline disabled:opacity-50"
+                    >
+                      <Unplug className="h-3 w-3" aria-hidden="true" />
+                      Disconnect
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
 
@@ -372,13 +720,56 @@ export default function Page() {
               inputValue={inputValue}
               setInputValue={setInputValue}
               loading={loading}
-              datasetLabel={dataset.label}
-              placeholder={dataset.suggestions[0]?.query ?? "Ask a question"}
+              datasetLabel={sourceLabel}
+              placeholder={
+                builtinDataset?.suggestions[0]?.query ??
+                "Ask a question about your data"
+              }
             />
-            <SuggestedQueries
-              handleSuggestionClick={handleSubmit}
-              datasetId={datasetId}
-            />
+            {builtinDataset ? (
+              <SuggestedQueries
+                handleSuggestionClick={handleSubmit}
+                datasetId={builtinDataset.id}
+              />
+            ) : (
+              <section className="mt-12" aria-labelledby="custom-suggestions-heading">
+                <div className="border-b border-border pb-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary">
+                    Try a query
+                  </p>
+                  <h2
+                    id="custom-suggestions-heading"
+                    className="mt-1 font-serif text-2xl tracking-tight"
+                  >
+                    Explore your data
+                  </h2>
+                </div>
+                <div className="grid gap-x-10 sm:grid-cols-2">
+                  {buildStarterQueries(activeSource).map(({ category, query }, index) => (
+                    <button
+                      key={query}
+                      type="button"
+                      onClick={() => void handleSubmit(query)}
+                      className="button-feedback group flex min-h-[76px] items-start gap-3 border-b border-border/80 py-4 text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className="pt-0.5 font-mono text-[10px] text-muted-foreground">
+                        0{index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="mb-1 block text-[9px] font-semibold uppercase tracking-[0.15em] text-muted-foreground">
+                          {category}
+                        </span>
+                        <span className="text-sm leading-5">{query}</span>
+                      </span>
+                      <ArrowUpRight
+                        className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         ) : (
           <section
@@ -395,10 +786,10 @@ export default function Page() {
                 <span>Back to query</span>
               </button>
               <span className="hidden text-xs text-muted-foreground md:block">
-                {dataset.label}
+                {sourceLabel}
               </span>
               <div className="flex items-center gap-2">
-                {workspaceModified && (
+                {activeSource.kind === "builtin" && workspaceModified && (
                   <button
                     type="button"
                     onClick={handleResetWorkspace}
@@ -415,7 +806,7 @@ export default function Page() {
                     <span className="sm:hidden">Reset</span>
                   </button>
                 )}
-                <ChatbotDialog datasetId={datasetId} />
+                <ChatbotDialog source={activeSource} />
               </div>
             </div>
 
@@ -434,8 +825,13 @@ export default function Page() {
                   onChange={(event) => setInputValue(event.target.value)}
                   maxLength={500}
                   disabled={loading}
-                  placeholder={`Ask another question or run a CRUD command on ${dataset.label.toLowerCase()}…`}
-                  aria-label={`Ask another question about ${dataset.label}`}
+                  placeholder={
+                    activeSource.kind === "postgres" &&
+                    activeSource.selectedTables.length > 1
+                      ? `Ask about ${activeSource.selectedTables.join(", ")} (e.g. "show all")…`
+                      : `Ask another question or run a CRUD command on ${sourceLabel.toLowerCase()}…`
+                  }
+                  aria-label={`Ask another question about ${sourceLabel}`}
                   className="h-10 min-w-0 flex-1 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/75 disabled:opacity-50"
                 />
                 <Button
@@ -465,7 +861,7 @@ export default function Page() {
                   <QueryViewer
                     activeQuery={activeQuery}
                     inputValue={submittedQuestion}
-                    datasetId={datasetId}
+                    datasetId={sourceRef}
                   />
                 )}
               </div>
@@ -523,10 +919,11 @@ export default function Page() {
                       </p>
                       <p className="mt-1 text-xs leading-5 text-muted-foreground">
                         {pendingWrite.missingWhere
-                          ? "Warning: this statement has no WHERE clause and will affect every row in your private workspace copy. "
+                          ? "Warning: this statement has no WHERE clause and will affect every row. "
                           : ""}
-                        Changes run in your isolated workspace sandbox—original
-                        data stays untouched and you can reset anytime.
+                        {activeSource.kind === "postgres"
+                          ? "This will execute directly on your connected external PostgreSQL database."
+                          : "Changes run in your isolated workspace sandbox—original data stays untouched and you can reset anytime."}
                       </p>
                     </div>
                   </div>
@@ -573,7 +970,7 @@ export default function Page() {
                       </p>
                     </div>
                   </div>
-                  {workspaceModified && (
+                  {activeSource.kind === "builtin" && workspaceModified && (
                     <button
                       type="button"
                       onClick={handleResetWorkspace}
@@ -611,7 +1008,7 @@ export default function Page() {
                   chartLoading={chartLoading}
                   chartError={chartError}
                   columns={columns}
-                  datasetId={datasetId}
+                  source={activeSource}
                 />
               )}
             </div>
@@ -620,7 +1017,7 @@ export default function Page() {
 
         {!submitted && (
           <footer className="mt-14 flex flex-col justify-between gap-2 border-t border-border/70 pt-4 text-[10px] uppercase tracking-[0.13em] text-muted-foreground sm:flex-row sm:flex-wrap">
-            <span>EchoDB / {dataset.label}</span>
+            <span>EchoDB / {sourceLabel}</span>
             <span>PostgreSQL · Natural language to SQL</span>
           </footer>
         )}
