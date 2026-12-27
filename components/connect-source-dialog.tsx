@@ -39,7 +39,7 @@ export function ConnectSourceDialog({
 
   const [url, setUrl] = useState("");
   const [ssl, setSsl] = useState(true);
-  const [sslRejectUnauthorized, setSslRejectUnauthorized] = useState(true);
+  const [sslRejectUnauthorized, setSslRejectUnauthorized] = useState(false);
   const [allowWrites, setAllowWrites] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -154,15 +154,13 @@ export function ConnectSourceDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button
+        <button
           type="button"
-          variant="outline"
-          size="sm"
-          className="h-11 w-full shrink-0 justify-center gap-1.5 rounded-none px-3 text-xs font-medium sm:w-auto"
+          className="button-feedback inline-flex shrink-0 items-center gap-1 border border-border bg-popover px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:border-primary/60 hover:bg-accent/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <Plus className="h-3 w-3 text-primary" aria-hidden="true" />
           <span>Add data</span>
-        </Button>
+        </button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-none p-0 sm:w-full">
         <DialogHeader className="border-b border-border px-5 py-5 pr-12 text-left">
@@ -342,7 +340,7 @@ export function ConnectSourceDialog({
                     onChange={(event) => setSsl(event.target.checked)}
                     className="accent-primary"
                   />
-                  Require TLS/SSL connection (recommended)
+                  Require TLS/SSL connection
                 </label>
                 {ssl && (
                   <label className="ml-5 flex cursor-pointer items-center gap-2">
@@ -369,10 +367,9 @@ export function ConnectSourceDialog({
               </div>
 
               <p className="border-t border-border pt-3 text-[11px] leading-5 text-muted-foreground">
-                Your connection string is encrypted in an HttpOnly session
-                cookie (24h) and never stored in our database or sent to Gemini.
-                Schema metadata is shared with Gemini for SQL generation, and
-                sampled query rows are used for charts and chat summaries.
+                Credentials stay in your browser session for 24 hours. Table
+                schemas are used to write SQL, and a small row sample is used
+                for charts and chat replies.
               </p>
 
               {connectError && (

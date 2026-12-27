@@ -46,6 +46,7 @@ import { ChatbotDialog } from "@/components/chatbot-dialog";
 import { SchemaExplorer } from "@/components/schema-explorer";
 import { AmbientBackground } from "@/components/ambient-background";
 import { ConnectSourceDialog } from "@/components/connect-source-dialog";
+import { CustomSelect, type SelectGroup } from "@/components/ui/custom-select";
 import {
   getSourceFields,
   toSourceRef,
@@ -569,7 +570,7 @@ export default function Page() {
 
         {!submitted ? (
           <>
-            <section className="grid gap-8 border-b border-border pb-8 pt-8 sm:pb-10 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-end lg:gap-12">
+            <section className="grid gap-8 border-b border-border pb-8 pt-7 sm:pb-9 sm:pt-9 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-center lg:gap-12">
               <div className="min-w-0">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
                   Data explorations /{" "}
@@ -589,41 +590,10 @@ export default function Page() {
               </div>
               <div>
                 <div className="mb-3">
-                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                    Choose a dataset
-                  </span>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <select
-                      aria-label="Choose a dataset"
-                      value={selectValue}
-                      onChange={(event) => handleSelectChange(event.target.value)}
-                      disabled={loading}
-                      className="h-11 w-full min-w-0 flex-1 border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                    >
-                      <optgroup label="Built-in datasets">
-                        {DATASET_OPTIONS.map((option) => (
-                          <option key={option.id} value={`builtin:${option.id}`}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                      {csvDatasets.length > 0 && (
-                        <optgroup label="Uploaded CSVs">
-                          {csvDatasets.map((csv) => (
-                            <option key={csv.tableName} value={`csv:${csv.tableName}`}>
-                              {csv.label}
-                            </option>
-                          ))}
-                        </optgroup>
-                      )}
-                      {externalConnection && (
-                        <optgroup label="Connected database">
-                          <option value="postgres:active">
-                            {externalConnection.label}
-                          </option>
-                        </optgroup>
-                      )}
-                    </select>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                      Choose a dataset
+                    </span>
                     <ConnectSourceDialog
                       onCsvUploaded={(csv) => {
                         setCsvDatasets((current) => [...current, csv]);
@@ -651,6 +621,50 @@ export default function Page() {
                       }}
                     />
                   </div>
+                  <CustomSelect
+                    ariaLabel="Choose a dataset"
+                    value={selectValue}
+                    onValueChange={handleSelectChange}
+                    disabled={loading}
+                    groups={
+                      [
+                        {
+                          label: "Built-in datasets",
+                          options: DATASET_OPTIONS.map((option) => ({
+                            value: `builtin:${option.id}`,
+                            label: option.label,
+                          })),
+                        },
+                        ...(csvDatasets.length > 0
+                          ? [
+                              {
+                                label: "Uploaded CSVs",
+                                options: csvDatasets.map((csv) => ({
+                                  value: `csv:${csv.tableName}`,
+                                  label: csv.label,
+                                  meta: `${csv.rowCount.toLocaleString()} rows`,
+                                })),
+                              },
+                            ]
+                          : []),
+                        ...(externalConnection
+                          ? [
+                              {
+                                label: "Connected database",
+                                options: [
+                                  {
+                                    value: "postgres:active",
+                                    label: externalConnection.label,
+                                    meta: `${externalConnection.tables.length} tables`,
+                                  },
+                                ],
+                              },
+                            ]
+                          : []),
+                      ] satisfies SelectGroup[]
+                    }
+                    className="w-full"
+                  />
                 </div>
                 <div
                   className="grid grid-cols-2 border-y border-border lg:grid-cols-1"

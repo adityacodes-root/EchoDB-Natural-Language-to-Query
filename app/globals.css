@@ -61,9 +61,19 @@
   }
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   overflow-x: clip;
+}
+
+/* Beat react-remove-scroll-bar's runtime-injected body[data-scroll-locked] margin rule */
+html body[data-scroll-locked] {
+  margin-right: 0 !important;
+  padding-right: 0 !important;
 }
 
 body {

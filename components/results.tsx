@@ -23,6 +23,7 @@ import { filterAndSortResults } from "@/lib/result-utils";
 import type { ColumnFilters, SortDirection } from "@/lib/result-utils";
 import { DynamicChart } from "./dynamic-chart";
 import { SchemaExplorer } from "./schema-explorer";
+import { CustomSelect } from "./ui/custom-select";
 import type { DatasetId } from "@/lib/datasets";
 import type { ActiveSource } from "@/lib/data-source";
 import { toast } from "sonner";
@@ -205,7 +206,7 @@ export function Results({
 
   return (
     <section
-      className="results-content-enter mt-8 overflow-hidden border-y border-border bg-popover"
+      className="results-content-enter mt-8 border-y border-border bg-popover"
       aria-label="Query results"
     >
       <div className="flex flex-col gap-4 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -330,20 +331,20 @@ export function Results({
             onSubmit={handleAddFilter}
             className="flex flex-col gap-2 border border-border bg-popover p-3 sm:flex-row sm:items-end"
           >
-            <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              Field
-              <select
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <span>Field</span>
+              <CustomSelect
+                ariaLabel="Filter field"
                 value={filterColumn}
-                onChange={(event) => setFilterColumn(event.target.value)}
-                className="h-10 border border-input bg-background px-2 text-sm font-normal normal-case tracking-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {columns.map((column) => (
-                  <option key={column} value={column}>
-                    {column.replace(/_/g, " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onValueChange={setFilterColumn}
+                options={columns.map((column) => ({
+                  value: column,
+                  label: column.replace(/_/g, " "),
+                }))}
+                triggerClassName="h-10 bg-background px-2.5 text-sm"
+                menuClassName="min-w-[14rem]"
+              />
+            </div>
             <label className="flex min-w-0 flex-[2] flex-col gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
               Contains
               <input
@@ -433,23 +434,25 @@ export function Results({
                   {filteredResults.length.toLocaleString()}
                   {hasActiveFilters && " matching"}
                 </p>
-                <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  Rows per page
-                  <select
-                    value={pageSize}
-                    onChange={(event) => {
-                      setPageSize(Number(event.target.value));
+                <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                  <span>Rows per page</span>
+                  <CustomSelect
+                    ariaLabel="Rows per page"
+                    value={String(pageSize)}
+                    onValueChange={(nextValue) => {
+                      setPageSize(Number(nextValue));
                       setPage(1);
                     }}
-                    className="h-10 border border-input bg-background px-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {[25, 50, 100].map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    options={[25, 50, 100].map((size) => ({
+                      value: String(size),
+                      label: String(size),
+                    }))}
+                    align="right"
+                    className="w-[74px]"
+                    triggerClassName="h-9 bg-background px-2.5 font-mono text-xs tabular-nums"
+                    menuClassName="min-w-[74px]"
+                  />
+                </div>
               </div>
               <div
                 className="flex flex-wrap items-center justify-center gap-2"
