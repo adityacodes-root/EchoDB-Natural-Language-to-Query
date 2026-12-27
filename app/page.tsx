@@ -16,6 +16,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   CheckCircle2,
+  Eye,
   Loader2,
   RotateCcw,
   ShieldAlert,
@@ -440,6 +441,55 @@ export default function Page() {
     );
   };
 
+  const handleRunEditedSql = (sql: string) => {
+    const trimmed = sql.trim();
+    if (!trimmed || loading) return;
+
+    const currentRequestId = ++requestId.current;
+    const question = submittedQuestion || "Custom SQL query";
+    clearExistingData();
+    setSubmitted(true);
+    setSubmittedQuestion(question);
+
+    const writeOp = getSqlWriteOperation(trimmed);
+    if (writeOp) {
+      setActiveQuery(trimmed);
+      setPendingWrite({
+        sql: trimmed,
+        operation: writeOp,
+        missingWhere: isMissingWhereClause(trimmed),
+        question,
+      });
+      return;
+    }
+
+    void executeSql(trimmed, question, currentRequestId, false);
+  };
+
+  const handlePreviewTable = (targetTable?: string) => {
+    if (loading) return;
+    const tableName =
+      targetTable ??
+      (activeSource.kind === "builtin"
+        ? DATASETS[activeSource.id].tableName
+        : activeSource.kind === "csv"
+          ? activeSource.tableName
+          : activeSource.selectedTables[0]);
+    if (!tableName) return;
+
+    const quoted = /^[a-z_][a-z0-9_]*$/.test(tableName)
+      ? tableName
+      : `"${tableName.replace(/"/g, '""')}"`;
+    const sql = `SELECT * FROM ${quoted} LIMIT 25`;
+    const currentRequestId = ++requestId.current;
+    const label = `Preview ${tableName} (first 25 rows)`;
+
+    clearExistingData();
+    setSubmitted(true);
+    setSubmittedQuestion(label);
+    void executeSql(sql, label, currentRequestId, false);
+  };
+
   const handleSubmit = async (suggestion?: string) => {
     const question = (suggestion ?? inputValue).trim();
     if (!question || loading) return;
@@ -625,21 +675,36 @@ export default function Page() {
                             table.tableName,
                           );
                           return (
-                            <button
+                            <span
                               key={table.tableName}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() =>
-                                handleToggleExternalTable(table.tableName)
-                              }
-                              className={`border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                              className={`inline-flex items-center border font-mono text-[11px] transition-colors ${
                                 selected
                                   ? "border-primary bg-primary/10 text-foreground"
-                                  : "border-border text-muted-foreground hover:text-foreground"
+                                  : "border-border text-muted-foreground"
                               }`}
                             >
-                              {table.tableName}
-                            </button>
+                              <button
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() =>
+                                  handleToggleExternalTable(table.tableName)
+                                }
+                                className="px-2 py-0.5 hover:text-foreground"
+                              >
+                                {table.tableName}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handlePreviewTable(table.tableName)
+                                }
+                                title={`Preview ${table.tableName}`}
+                                aria-label={`Preview ${table.tableName}`}
+                                className="border-l border-border/70 px-1.5 py-0.5 text-muted-foreground hover:text-primary"
+                              >
+                                <Eye className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </span>
                           );
                         })}
                       </div>
@@ -662,6 +727,20 @@ export default function Page() {
                   </div>
                 </div>
                 <SchemaExplorer source={activeSource} className="mt-3 w-full" />
+                <button
+                  type="button"
+                  onClick={() => handlePreviewTable()}
+                  disabled={loading}
+                  className="button-feedback mt-2 inline-flex h-9 w-full items-center justify-between gap-2 border border-border bg-transparent px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Eye className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                    Preview rows
+                  </span>
+                  <span className="font-mono text-muted-foreground">
+                    first 25
+                  </span>
+                </button>
                 {activeSource.kind === "builtin" && workspaceModified && (
                   <div className="mt-2 flex items-center justify-between gap-2 border border-border bg-popover px-3 py-2 text-xs">
                     <span className="text-muted-foreground">
@@ -862,6 +941,8 @@ export default function Page() {
                     activeQuery={activeQuery}
                     inputValue={submittedQuestion}
                     datasetId={sourceRef}
+                    onRunQuery={handleRunEditedSql}
+                    loading={loading}
                   />
                 )}
               </div>
@@ -970,17 +1051,28 @@ export default function Page() {
                       </p>
                     </div>
                   </div>
-                  {activeSource.kind === "builtin" && workspaceModified && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={handleResetWorkspace}
-                      disabled={resettingWorkspace}
+                      onClick={() => handlePreviewTable()}
+                      disabled={loading}
                       className="button-feedback inline-flex h-8 items-center gap-1.5 border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Reset dataset
+                      <Eye className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      Preview table
                     </button>
-                  )}
+                    {activeSource.kind === "builtin" && workspaceModified && (
+                      <button
+                        type="button"
+                        onClick={handleResetWorkspace}
+                        disabled={resettingWorkspace}
+                        className="button-feedback inline-flex h-8 items-center gap-1.5 border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Reset dataset
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
