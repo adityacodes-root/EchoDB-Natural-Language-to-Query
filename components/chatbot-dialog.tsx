@@ -40,13 +40,14 @@ export const ChatbotDialog = ({
       <DialogTrigger asChild>
         <Button
           variant="outline"
-          className="h-10 gap-2 rounded-none px-3 text-xs font-medium"
+          className="h-10 shrink-0 gap-2 rounded-none px-2.5 text-xs font-medium sm:px-3"
         >
-          <MessageSquareText className="h-4 w-4" aria-hidden="true" />
-          <span>Follow-up chat</span>
+          <MessageSquareText className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Follow-up chat</span>
+          <span className="sm:hidden">Chat</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="followup-panel left-auto right-0 top-0 grid h-[100dvh] w-full max-w-[480px] min-w-0 translate-x-0 translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none border-y-0 border-l border-r-0 border-border p-0 shadow-xl sm:rounded-none">
+      <DialogContent className="followup-panel left-auto right-0 top-0 grid h-[100dvh] w-full max-w-full min-w-0 translate-x-0 translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none border-y-0 border-l-0 border-r-0 border-border p-0 shadow-xl sm:max-w-[480px] sm:rounded-none sm:border-l">
         <DialogHeader className="min-w-0 border-b border-border bg-background px-5 py-4 pr-14 text-left">
           <DialogTitle className="font-serif text-lg font-normal tracking-tight">
             Follow-up chat

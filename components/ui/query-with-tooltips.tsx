@@ -27,7 +27,7 @@ export function QueryWithTooltips({
                     {segment.text}
                   </span>
                 </TooltipTrigger>
-                <TooltipContent side="top" avoidCollisions={true}  className="max-w-xl font-sans">
+                <TooltipContent side="top" avoidCollisions={true} className="max-w-[min(28rem,calc(100vw-2rem))] font-sans">
                   <p className="whitespace-normal">{segment.explanation}</p>
                 </TooltipContent>
               </Tooltip>

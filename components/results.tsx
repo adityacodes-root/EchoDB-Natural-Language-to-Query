@@ -425,8 +425,8 @@ export function Results({
       ) : (
         <>
           {totalPages > 1 && (
-            <div className="flex flex-col gap-3 border-b border-border bg-background/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col gap-3 border-b border-border bg-background/50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
                 <p className="text-xs text-muted-foreground" aria-live="polite">
                   Rows {firstRowIndex + 1} to{" "}
                   {firstRowIndex + visibleRows.length} of{" "}
@@ -452,7 +452,7 @@ export function Results({
                 </label>
               </div>
               <div
-                className="flex items-center justify-center gap-2"
+                className="flex flex-wrap items-center justify-center gap-2"
                 role="group"
                 aria-label="Table pagination"
               >
@@ -581,8 +581,8 @@ export function Results({
         </>
       )}
 
-      <div className="flex flex-col gap-3 border-t border-border bg-background/50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <p className="text-xs text-muted-foreground">
+      <div className="flex flex-col gap-3 border-t border-border bg-background/50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <p className="min-w-0 break-words text-xs text-muted-foreground">
           Fields: <span className="text-foreground/80">{columns.join(" · ")}</span>
         </p>
         <button

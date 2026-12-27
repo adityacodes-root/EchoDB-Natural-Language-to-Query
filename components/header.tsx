@@ -47,7 +47,7 @@ export const Header = ({ handleClear }: { handleClear: () => void }) => {
           onClick={() => setTheme(theme === "light" ? "dark" : "light")}
           aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
           title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-          className="rounded-none text-muted-foreground"
+          className="shrink-0 rounded-none text-muted-foreground"
         >
           {theme === "dark" ? (
             <Moon className="h-4 w-4" aria-hidden="true" />

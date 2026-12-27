@@ -453,7 +453,7 @@ export const generateQuery = async (
     - For text matching, use case-insensitive comparisons (ILIKE). Preserve units and null semantics.
     - Use ONLY exact column names from the schema above and respect their SQL types (TEXT vs BOOLEAN vs numeric). Wrap any table or column name with uppercase letters, spaces, or hyphens in double quotes (exact match to the schema).
     - For INSERT statements, supply all NOT NULL columns listed in the schema (if the user omits a required text column, use 'Not specified'; leave nullable columns NULL unless specified; omit SERIAL PRIMARY KEY id columns).
-    - For DELETE/UPDATE of top-N or bottom-N rows, NEVER filter with WHERE metric_col IN (SELECT metric_col ... LIMIT N) because tied values delete/update far more than N rows. Always filter by the unique row identifier (id if the table has one, otherwise ctid), e.g. WHERE id IN (SELECT id FROM table WHERE ... ORDER BY col ASC LIMIT N).
+    - For DELETE/UPDATE of top-N or bottom-N rows, NEVER filter with WHERE metric_col IN (SELECT metric_col ... LIMIT N) because tied values delete/update far more than N rows. Always filter by the unique row identifier: use id if the table has one, otherwise ALWAYS use PostgreSQL's built-in hidden ctid column (every PostgreSQL table has ctid automatically), e.g. WHERE ctid IN (SELECT ctid FROM table WHERE ... ORDER BY col ASC LIMIT N). Never reject a DELETE/UPDATE just because a table has no id or primary key column.
     - For DELETE/UPDATE of duplicates on tables without an id column, use a subquery with ctid and ROW_NUMBER() OVER (...).
     - In PostgreSQL, split delimited text columns with unnest(string_to_array(column_name, delimiter)) (never UNSTRING_SPLIT or STRING_SPLIT).
     - Guard divisions against zero with NULLIF(divisor, 0).
@@ -478,7 +478,7 @@ export const generateQuery = async (
     if (result.object.status === "rejected" || !result.object.query.trim()) {
       throw new GuardrailError(
         result.object.reason.trim() ||
-          `I can only answer questions about ${source.label}.`,
+        `I can only answer questions about ${source.label}.`,
       );
     }
 
@@ -879,6 +879,19 @@ export const handleChatbotQuery = async (
       };
     }
 
+    if (
+      /\b(?:what|which|list|show|describe)\b.{0,24}\b(?:columns?|fields?|schema|tables?)\b/.test(
+        normalizedGreeting,
+      ) &&
+      !/\b(?:delete|update|insert|remove|count|sum|avg|average|max|min|group|where|top|bottom|order|join)\b/.test(
+        normalizedGreeting,
+      )
+    ) {
+      return {
+        answer: `Here is the schema for ${source.label}:\n\n${source.schemaSql}`,
+      };
+    }
+
     const query = await generateQuery(checkedInput.value, sourceRef, history);
     if (!query) {
       return {
@@ -897,9 +910,8 @@ export const handleChatbotQuery = async (
           ? `your connected database (${source.label})`
           : "your private workspace sandbox";
       return {
-        answer: `Please confirm this ${writeOp} query before I run it on ${locationNote}.${
-          missingWhere ? " Warning: it has no WHERE clause and will affect every row." : ""
-        }`,
+        answer: `Please confirm this ${writeOp} query before I run it on ${locationNote}.${missingWhere ? " Warning: it has no WHERE clause and will affect every row." : ""
+          }`,
         sql: query,
         pendingWrite: { sql: query, operation: writeOp, missingWhere },
       };
@@ -926,12 +938,12 @@ export const handleChatbotQuery = async (
 
     const dataContext = Array.isArray(result)
       ? (() => {
-          const { totalRows, sampledRows, truncated } = sampleResultsForPrompt(
-            result,
-            MAX_CHAT_SAMPLE_ROWS,
-          );
-          return `${truncated ? `First ${sampledRows.length} of ${totalRows} rows:\n` : `${totalRows} rows:\n`}${JSON.stringify(sampledRows)}`;
-        })()
+        const { totalRows, sampledRows, truncated } = sampleResultsForPrompt(
+          result,
+          MAX_CHAT_SAMPLE_ROWS,
+        );
+        return `${truncated ? `First ${sampledRows.length} of ${totalRows} rows:\n` : `${totalRows} rows:\n`}${JSON.stringify(sampledRows)}`;
+      })()
       : JSON.stringify(result);
 
     const response = await generateObject({

@@ -42,7 +42,7 @@ export const SuggestedQueries = ({
           </h2>
         </div>
         <div
-          className="grid grid-cols-3 gap-x-2 gap-y-1 text-[11px] sm:flex sm:flex-wrap sm:gap-x-4 sm:justify-end sm:text-xs"
+          className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] sm:justify-end sm:gap-x-4 sm:text-xs"
           role="group"
           aria-label="Filter example queries"
         >
@@ -52,7 +52,7 @@ export const SuggestedQueries = ({
               type="button"
               aria-pressed={activeCategory === category}
               onClick={() => setActiveCategory(category)}
-              className={`button-feedback shrink-0 border-b pb-2 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-xs ${
+              className={`button-feedback shrink-0 whitespace-nowrap border-b pb-1.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:pb-2 sm:text-xs ${
                 activeCategory === category
                   ? "border-primary font-semibold text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"

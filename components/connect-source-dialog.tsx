@@ -158,13 +158,13 @@ export function ConnectSourceDialog({
           type="button"
           variant="outline"
           size="sm"
-          className="h-11 shrink-0 gap-1.5 rounded-none px-3 text-xs font-medium"
+          className="h-11 w-full shrink-0 justify-center gap-1.5 rounded-none px-3 text-xs font-medium sm:w-auto"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Add data</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-lg gap-0 overflow-hidden rounded-none p-0">
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-none p-0 sm:w-full">
         <DialogHeader className="border-b border-border px-5 py-5 pr-12 text-left">
           <DialogTitle className="text-base font-semibold">
             Query your own data
@@ -175,14 +175,14 @@ export function ConnectSourceDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex border-b border-border bg-background/60 px-5">
+        <div className="flex shrink-0 flex-nowrap overflow-x-auto border-b border-border bg-background/60 px-4 sm:px-5">
           <button
             type="button"
             onClick={() => {
               setTab("csv");
               resetDialogState();
             }}
-            className={`inline-flex h-10 items-center gap-2 border-b-2 px-3 text-xs font-medium ${
+            className={`inline-flex h-10 shrink-0 whitespace-nowrap items-center gap-2 border-b-2 px-3 text-xs font-medium ${
               tab === "csv"
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -197,7 +197,7 @@ export function ConnectSourceDialog({
               setTab("postgres");
               resetDialogState();
             }}
-            className={`inline-flex h-10 items-center gap-2 border-b-2 px-3 text-xs font-medium ${
+            className={`inline-flex h-10 shrink-0 whitespace-nowrap items-center gap-2 border-b-2 px-3 text-xs font-medium ${
               tab === "postgres"
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -208,7 +208,7 @@ export function ConnectSourceDialog({
           </button>
         </div>
 
-        <div className="p-5">
+        <div className="min-h-0 overflow-y-auto p-4 sm:p-5">
           {tab === "csv" ? (
             <div className="space-y-4">
               <label className="flex cursor-pointer flex-col items-center justify-center gap-2 border border-dashed border-border bg-background px-6 py-10 text-center transition-colors hover:border-primary/60">

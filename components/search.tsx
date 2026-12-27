@@ -42,7 +42,7 @@ export function Search({
           rows={2}
           disabled={loading}
         />
-        <div className="flex items-center justify-between gap-3 border-t border-border/70 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 px-3 py-3 sm:px-4">
           <p className="hidden text-xs text-muted-foreground sm:block">
             <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd>
             <span className="ml-1.5">to run</span>
@@ -54,7 +54,7 @@ export function Search({
             type="button"
             onClick={() => handleSubmit()}
             disabled={!inputValue.trim() || loading}
-            className="h-10 gap-2 rounded-none px-4"
+            className="h-11 w-full gap-2 rounded-none px-4 sm:h-10 sm:w-auto"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

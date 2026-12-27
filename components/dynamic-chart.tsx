@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -158,10 +158,23 @@ export function DynamicChart({
   chartConfig: Config;
 }) {
   const [selectedType, setSelectedType] = useState<ChartType>(chartConfig.type);
+  const [isCompact, setIsCompact] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setSelectedType(chartConfig.type);
   }, [chartConfig]);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? el.clientWidth;
+      setIsCompact(width < 520);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const parsedData = useMemo(() => {
     if (!chartData) return [];
@@ -216,20 +229,22 @@ export function DynamicChart({
 
   const angleXAxis = shouldAngleLabels(limitedData, chartConfig.xKey);
   const angledXAxisHeight = getAngledXAxisHeight(limitedData, chartConfig.xKey);
+  const maxTickChars = isCompact ? 11 : 18;
+  const horizontalMaxChars = isCompact ? 14 : 24;
   const horizontalLabelWidth = useMemo(() => {
-    const maxLen = getMaxTickLength(limitedData, chartConfig.xKey, 24);
-    return Math.min(185, Math.max(90, Math.round(maxLen * 6.8 + 16)));
-  }, [limitedData, chartConfig.xKey]);
+    const maxLen = getMaxTickLength(limitedData, chartConfig.xKey, horizontalMaxChars);
+    return Math.min(isCompact ? 120 : 185, Math.max(isCompact ? 68 : 90, Math.round(maxLen * 6.5 + 14)));
+  }, [limitedData, chartConfig.xKey, isCompact, horizontalMaxChars]);
 
   const chartHeight = useMemo(() => {
     if (selectedType === "horizontalBar") {
-      return Math.max(320, Math.min(580, limitedData.length * 30 + 84));
+      return Math.max(300, Math.min(580, limitedData.length * (isCompact ? 28 : 30) + 84));
     }
     if (selectedType === "pie") {
-      return 360;
+      return isCompact ? 300 : 360;
     }
-    return angleXAxis ? 420 : 340;
-  }, [selectedType, limitedData.length, angleXAxis]);
+    return angleXAxis ? (isCompact ? 360 : 420) : isCompact ? 300 : 340;
+  }, [selectedType, limitedData.length, angleXAxis, isCompact]);
 
   const renderChart = () => {
     if (!parsedData.length || !chartConfig) return <div>No chart data</div>;
@@ -252,8 +267,8 @@ export function DynamicChart({
               tickMargin={angleXAxis ? 6 : 8}
               angle={angleXAxis ? -40 : 0}
               textAnchor={angleXAxis ? "end" : "middle"}
-              tickFormatter={(value) => truncateLabel(value, 18)}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+              tickFormatter={(value) => truncateLabel(value, maxTickChars)}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: isCompact ? 10 : 11 }}
             >
               <Label
                 value={toTitleCase(chartConfig.xKey)}
@@ -329,8 +344,8 @@ export function DynamicChart({
               axisLine={false}
               tickLine={false}
               interval={0}
-              tickFormatter={(value) => truncateLabel(value, 24)}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+              tickFormatter={(value) => truncateLabel(value, horizontalMaxChars)}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: isCompact ? 10 : 11 }}
             />
             <ChartTooltip content={<ChartTooltipContent />} />
             {(chartConfig.legend || chartConfig.yKeys.length > 1) && (
@@ -384,8 +399,8 @@ export function DynamicChart({
               tickMargin={angleLineX ? 6 : 8}
               angle={angleLineX ? -40 : 0}
               textAnchor={angleLineX ? "end" : "middle"}
-              tickFormatter={(value) => truncateLabel(value, 18)}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+              tickFormatter={(value) => truncateLabel(value, maxTickChars)}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: isCompact ? 10 : 11 }}
             >
               <Label
                 value={toTitleCase(xAxisKey)}
@@ -457,8 +472,8 @@ export function DynamicChart({
               tickMargin={angleXAxis ? 6 : 8}
               angle={angleXAxis ? -40 : 0}
               textAnchor={angleXAxis ? "end" : "middle"}
-              tickFormatter={(value) => truncateLabel(value, 18)}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+              tickFormatter={(value) => truncateLabel(value, maxTickChars)}
+              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: isCompact ? 10 : 11 }}
             >
               <Label
                 value={toTitleCase(chartConfig.xKey)}
@@ -517,16 +532,16 @@ export function DynamicChart({
               nameKey={chartConfig.xKey}
               cx="50%"
               cy="48%"
-              outerRadius={112}
-              innerRadius={44}
+              outerRadius={isCompact ? 80 : 112}
+              innerRadius={isCompact ? 32 : 44}
               paddingAngle={1.5}
               label={
-                limitedData.length <= 7
+                !isCompact && limitedData.length <= 7
                   ? ({ name, percent }) =>
                       `${truncateLabel(name, 16)} (${Math.round((percent ?? 0) * 100)}%)`
                   : false
               }
-              labelLine={limitedData.length <= 7}
+              labelLine={!isCompact && limitedData.length <= 7}
             >
               {limitedData.map((_, index) => (
                 <Cell
@@ -634,7 +649,7 @@ export function DynamicChart({
   );
 
   return (
-    <div className="flex w-full flex-col items-center justify-center">
+    <div ref={wrapperRef} className="flex w-full min-w-0 flex-col items-center justify-center">
       <div className="mb-4 flex w-full flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h2 className="min-w-0 flex-1 text-base font-semibold tracking-tight">
           {chartConfig.title}

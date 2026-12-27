@@ -120,7 +120,7 @@ export function SchemaExplorer({
           </span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="flex max-h-[85dvh] max-w-3xl flex-col gap-0 overflow-hidden rounded-none p-0">
+      <DialogContent className="flex max-h-[88dvh] w-[calc(100vw-1.5rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-none p-0 sm:w-full">
         <DialogHeader className="border-b border-border px-5 py-5 pr-14 text-left">
           <DialogTitle className="text-base font-semibold">
             {label} schema
@@ -153,7 +153,7 @@ export function SchemaExplorer({
 
           {isMultiTable && (
             <div
-              className="mb-3 flex flex-wrap gap-1.5 border-b border-border pb-3"
+              className="mb-3 flex flex-nowrap gap-1.5 overflow-x-auto border-b border-border pb-3 sm:flex-wrap"
               role="group"
               aria-label="Filter by table"
             >
@@ -161,7 +161,7 @@ export function SchemaExplorer({
                 type="button"
                 aria-pressed={activeTable === "all"}
                 onClick={() => setActiveTable("all")}
-                className={`border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                className={`shrink-0 whitespace-nowrap border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                   activeTable === "all"
                     ? "border-primary bg-primary/10 text-foreground"
                     : "border-border text-muted-foreground hover:text-foreground"
@@ -175,7 +175,7 @@ export function SchemaExplorer({
                   type="button"
                   aria-pressed={activeTable === group.tableName}
                   onClick={() => setActiveTable(group.tableName)}
-                  className={`border px-2.5 py-1 font-mono text-[11px] transition-colors ${
+                  className={`shrink-0 whitespace-nowrap border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                     activeTable === group.tableName
                       ? "border-primary bg-primary/10 text-foreground"
                       : "border-border text-muted-foreground hover:text-foreground"

@@ -198,7 +198,7 @@ export const QueryViewer = ({
               </div>
             </div>
           ) : (
-            <pre className="max-h-72 overflow-auto border-t border-border bg-background px-4 py-4 font-mono text-xs leading-6 text-foreground">
+            <pre className="max-h-[min(18rem,45dvh)] overflow-auto whitespace-pre-wrap break-words border-t border-border bg-background px-4 py-4 font-mono text-xs leading-6 text-foreground">
               <code>
                 {queryExplanations?.length ? (
                   <QueryWithTooltips

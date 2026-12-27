@@ -564,13 +564,13 @@ export default function Page() {
   return (
     <main className="relative min-h-screen">
       <AmbientBackground dimmed={submitted} />
-      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 lg:px-8">
+      <div className="relative z-10 mx-auto w-full max-w-6xl px-3 pb-16 sm:px-6 lg:px-8 2xl:max-w-7xl">
         <Header handleClear={handleClear} />
 
         {!submitted ? (
           <>
-            <section className="grid gap-8 border-b border-border pb-8 pt-10 sm:pb-10 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-end lg:gap-12">
-              <div>
+            <section className="grid gap-8 border-b border-border pb-8 pt-8 sm:pb-10 sm:pt-14 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-end lg:gap-12">
+              <div className="min-w-0">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
                   Data explorations /{" "}
                   {activeSource.kind === "builtin"
@@ -579,7 +579,7 @@ export default function Page() {
                       ? "Uploaded CSV"
                       : "External DB"}
                 </p>
-                <h1 className="mt-4 max-w-3xl text-balance font-serif text-[40px] font-normal leading-[1.02] tracking-[-0.04em] sm:text-5xl lg:text-6xl">
+                <h1 className="mt-4 max-w-3xl text-balance break-words font-serif text-[clamp(2rem,5vw,3.75rem)] font-normal leading-[1.04] tracking-[-0.04em]">
                   {sourceLabel}.
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground sm:mt-5 sm:text-base sm:leading-7">
@@ -592,13 +592,13 @@ export default function Page() {
                   <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
                     Choose a dataset
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <select
                       aria-label="Choose a dataset"
                       value={selectValue}
                       onChange={(event) => handleSelectChange(event.target.value)}
                       disabled={loading}
-                      className="h-11 min-w-0 flex-1 border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                      className="h-11 w-full min-w-0 flex-1 border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                     >
                       <optgroup label="Built-in datasets">
                         {DATASET_OPTIONS.map((option) => (
@@ -881,19 +881,20 @@ export default function Page() {
             className="query-workspace-enter min-h-[calc(100dvh-5rem)]"
             aria-live="polite"
           >
-            <div className="sticky top-0 z-30 -mx-4 flex items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+            <div className="sticky top-0 z-30 -mx-3 flex items-center justify-between gap-2 border-b border-border bg-background/95 px-3 py-3 sm:-mx-6 sm:gap-3 sm:px-6 lg:-mx-8 lg:px-8">
               <button
                 type="button"
                 onClick={returnToQuery}
-                className="button-feedback inline-flex min-h-11 shrink-0 items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="button-feedback inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-11 sm:gap-2"
               >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Back to query</span>
+                <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Back to query</span>
+                <span className="sm:hidden">Back</span>
               </button>
-              <span className="hidden text-xs text-muted-foreground md:block">
+              <span className="hidden min-w-0 truncate text-xs text-muted-foreground md:block">
                 {sourceLabel}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {activeSource.kind === "builtin" && workspaceModified && (
                   <button
                     type="button"
