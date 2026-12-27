@@ -366,6 +366,7 @@ export default function Page() {
     question: string,
     currentRequestId: number,
     isWrite: boolean,
+    allowAutoFix = false,
   ) => {
     setPendingWrite(null);
     setActiveQuery(query);
@@ -373,8 +374,33 @@ export default function Page() {
     setLoadingStep(2);
 
     try {
-      const result = await runGenerateSQLQuery(query, sourceRef);
-      if (currentRequestId !== requestId.current) return;
+      let result:
+        | Result[]
+        | { message: string; affectedRows: number | null; operation: string };
+
+      if (allowAutoFix && !isWrite) {
+        const outcome = (await runGenerateSQLQuery(query, sourceRef, {
+          question,
+          autoFix: true,
+        })) as {
+          result:
+            | Result[]
+            | { message: string; affectedRows: number | null; operation: string };
+          sql: string;
+          autoFixed: boolean;
+        };
+        if (currentRequestId !== requestId.current) return;
+        result = outcome.result;
+        if (outcome.autoFixed) {
+          setActiveQuery(outcome.sql);
+          toast.info("Adjusted the SQL automatically after a database error.");
+        }
+      } else {
+        result = (await runGenerateSQLQuery(query, sourceRef)) as
+          | Result[]
+          | { message: string; affectedRows: number | null; operation: string };
+        if (currentRequestId !== requestId.current) return;
+      }
 
       if (isWrite && activeSource.kind === "builtin") {
         setWorkspaceModified(true);
@@ -522,7 +548,7 @@ export default function Page() {
         return;
       }
 
-      await executeSql(query, question, currentRequestId, false);
+      await executeSql(query, question, currentRequestId, false, true);
     } catch (queryError) {
       if (currentRequestId === requestId.current) {
         setError(
@@ -885,7 +911,14 @@ export default function Page() {
                     <span className="sm:hidden">Reset</span>
                   </button>
                 )}
-                <ChatbotDialog source={activeSource} />
+                <ChatbotDialog
+                  source={activeSource}
+                  onWorkspaceModified={() => {
+                    if (activeSource.kind === "builtin") {
+                      setWorkspaceModified(true);
+                    }
+                  }}
+                />
               </div>
             </div>
 

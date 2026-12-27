@@ -13,6 +13,12 @@ export type Unicorn = {
 
 export type Result = Record<string, string | number | null>;
 
+export type ChatTurn = {
+  role: "user" | "assistant";
+  content: string;
+  sql?: string;
+};
+
 export const explanationSchema = z.object({
   section: z.string(),
   explanation: z.string(),
