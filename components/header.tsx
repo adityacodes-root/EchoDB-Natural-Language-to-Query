@@ -2,16 +2,73 @@
 
 import { Moon, Sun } from "lucide-react";
 import { Button } from "./ui/button";
+import { HelpDialog } from "./help-dialog";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 
 export const Header = ({ handleClear }: { handleClear: () => void }) => {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const isDark = resolvedTheme === "dark";
+
+  const handleToggleTheme = () => {
+    const next = isDark ? "light" : "dark";
+    const goingDark = next === "dark";
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    window.dispatchEvent(
+      new CustomEvent("echodb:theme-wave", {
+        detail: { direction: goingDark ? "down" : "up" },
+      }),
+    );
+
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => {
+        ready: Promise<void>;
+      };
+    };
+
+    if (!doc.startViewTransition || reduceMotion) {
+      setTheme(next);
+      return;
+    }
+
+    const transition = doc.startViewTransition(() => {
+      document.documentElement.classList.toggle("dark", goingDark);
+      setTheme(next);
+    });
+
+    const gradientDir = goingDark ? "to bottom" : "to top";
+    const mask = `linear-gradient(${gradientDir}, #000 0%, #000 33%, rgba(0, 0, 0, 0.72) 44%, rgba(0, 0, 0, 0.28) 56%, transparent 67%, transparent 100%)`;
+    const from = goingDark ? "0% 100%" : "0% 0%";
+    const to = goingDark ? "0% 0%" : "0% 100%";
+
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            maskImage: [mask, mask],
+            maskSize: ["100% 300%", "100% 300%"],
+            maskRepeat: ["no-repeat", "no-repeat"],
+            maskPosition: [from, to],
+          } as PropertyIndexedKeyframes,
+          {
+            duration: 420,
+            easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
+            fill: "forwards",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        );
+      })
+      .catch(() => {});
+  };
 
   return (
     <header className="flex items-center justify-between gap-4 border-b border-border py-5">
@@ -40,22 +97,25 @@ export const Header = ({ handleClear }: { handleClear: () => void }) => {
           Natural language → SQL
         </span>
       </button>
-      {mounted && (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-          aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-          title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
-          className="shrink-0 rounded-none text-muted-foreground"
-        >
-          {theme === "dark" ? (
-            <Moon className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <Sun className="h-4 w-4" aria-hidden="true" />
-          )}
-        </Button>
-      )}
+      <div className="flex shrink-0 items-center gap-1">
+        <HelpDialog />
+        {mounted && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleToggleTheme}
+            aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
+            title={`Switch to ${isDark ? "light" : "dark"} mode`}
+            className="shrink-0 rounded-none text-muted-foreground"
+          >
+            {isDark ? (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            )}
+          </Button>
+        )}
+      </div>
     </header>
   );
 };

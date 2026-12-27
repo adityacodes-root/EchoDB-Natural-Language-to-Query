@@ -1156,9 +1156,29 @@ export default function Page() {
         )}
 
         {!submitted && (
-          <footer className="mt-14 flex flex-col justify-between gap-2 border-t border-border/70 pt-4 text-[10px] uppercase tracking-[0.13em] text-muted-foreground sm:flex-row sm:flex-wrap">
+          <footer className="mt-14 flex flex-col justify-between gap-2 border-t border-border/70 pt-4 text-[10px] uppercase tracking-[0.13em] text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center">
             <span>EchoDB / {sourceLabel}</span>
-            <span>PostgreSQL · Natural language to SQL</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <a
+                href="https://github.com/adityacodes-root/EchoDB-Natural-Language-to-Query"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-foreground"
+              >
+                GitHub
+              </a>
+              <span aria-hidden="true" className="text-border">
+                ·
+              </span>
+              <a
+                href="https://ad1tya.me"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="normal-case tracking-[0.04em] transition-colors hover:text-foreground"
+              >
+                ad1tya.me
+              </a>
+            </div>
           </footer>
         )}
       </div>

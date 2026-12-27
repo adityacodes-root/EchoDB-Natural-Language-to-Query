@@ -126,6 +126,7 @@ uniform float uRadius;
 uniform vec4 uClicks[4];
 uniform int uClickEffect;
 uniform float uIntro;
+uniform vec2 uThemeSweep;
 uniform float uFrame;
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
@@ -258,6 +259,12 @@ void main() {
       float size = 0.08 + 0.22 * (1.0 - exp(-c.z * 5.0));
       scramble = max(scramble, (1.0 - smoothstep(size * 0.6, size, d)) * c.w);
     }
+  }
+  if (uThemeSweep.y > 0.0) {
+    float band = (vUv.y - uThemeSweep.x) / 0.18;
+    float edgeNoise =
+      (noise(vec2(vUv.x * 5.0, uThemeSweep.x * 2.5)) - 0.5) * 0.5;
+    scramble = max(scramble, exp(-pow(band + edgeNoise, 2.0)) * uThemeSweep.y);
   }
   vec2 t = clamp(shape.xy * mix(0.7, 1.0, reveal), 0.0, 1.0);
   vec4 mixed = mix(tone(t.x), tone(t.y), shape.z);
@@ -629,6 +636,10 @@ export function GradientASCII({
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const view = { width: 1, height: 1, ratio: 1 };
     const ramp = new Float32Array(MAX_COLORS * 3);
+    const startRamp = new Float32Array(MAX_COLORS * 3);
+    const targetRamp = new Float32Array(MAX_COLORS * 3);
+    let rampBlend = 1;
+    let rampInitialized = false;
     const clickData = new Float32Array(MAX_CLICKS * 4);
     const clicks: ClickPoint[] = [];
     const trailData = new Float32Array(MAX_TRAIL * 4);
@@ -640,6 +651,8 @@ export function GradientASCII({
     let time = 0;
     let glyphTime = 0;
     let introClock = settingsRef.current.intro && !reduce ? 0 : 1;
+    let sweepProgress = 1;
+    let sweepDir = 1;
     let frameSeed = 0;
     let grainClock = 0;
     let raf = 0;
@@ -686,7 +699,16 @@ export function GradientASCII({
       const key = s.colors.join(",");
       if (key === paletteKey) return;
       paletteKey = key;
-      s.colors.forEach((color, i) => ramp.set(toLab(parse(color)), i * 3));
+      s.colors.forEach((color, i) => targetRamp.set(toLab(parse(color)), i * 3));
+      if (!rampInitialized || reduce) {
+        ramp.set(targetRamp);
+        startRamp.set(targetRamp);
+        rampBlend = 1;
+        rampInitialized = true;
+      } else {
+        startRamp.set(ramp);
+        rampBlend = 0;
+      }
     };
 
     const bindGlyphs = (program: ProgramEntry, width: number, height: number) => {
@@ -750,6 +772,12 @@ export function GradientASCII({
       gl.uniform4fv(fu.uClicks, clickData);
       gl.uniform1i(fu.uClickEffect, s.clickEffect);
       gl.uniform1f(fu.uIntro, introClock);
+      const easedSweep = 1 - Math.pow(1 - sweepProgress, 3);
+      const sweepY =
+        sweepDir > 0 ? -0.15 + easedSweep * 1.3 : 1.15 - easedSweep * 1.3;
+      const sweepStrength =
+        sweepProgress < 1 ? Math.sin(sweepProgress * Math.PI) * 0.55 : 0;
+      gl.uniform2f(fu.uThemeSweep, sweepY, sweepStrength);
       gl.uniform1f(fu.uFrame, frameSeed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -863,7 +891,19 @@ export function GradientASCII({
         time += dt * s.speed * 0.5;
         glyphTime += dt * Math.max(s.speed, 0.15);
       }
-      if (introClock < 1) introClock = Math.min(1, introClock + dt / INTRO_SECONDS);
+      if (introClock < 1) {
+        introClock = Math.min(1, introClock + dt / INTRO_SECONDS);
+      }
+      if (sweepProgress < 1) {
+        sweepProgress = Math.min(1, sweepProgress + dt / 0.42);
+      }
+      if (rampBlend < 1) {
+        rampBlend = Math.min(1, rampBlend + dt / 0.42);
+        const k = 1 - Math.pow(1 - rampBlend, 3);
+        for (let i = 0; i < ramp.length; i++) {
+          ramp[i] = startRamp[i] + (targetRamp[i] - startRamp[i]) * k;
+        }
+      }
       grainClock += dt;
       if (!reduce && grainClock > 1 / 24) {
         grainClock = 0;
@@ -871,7 +911,13 @@ export function GradientASCII({
       }
       updateInput(dt);
       draw();
-      const busy = !reduce || introClock < 1 || clicks.length > 0 || trail.length > 0;
+      const busy =
+        !reduce ||
+        introClock < 1 ||
+        sweepProgress < 1 ||
+        rampBlend < 1 ||
+        clicks.length > 0 ||
+        trail.length > 0;
       if (busy) raf = requestAnimationFrame(frame);
       else last = 0;
     };
@@ -924,6 +970,16 @@ export function GradientASCII({
       wake();
     };
 
+    const onThemeWave = (event: Event) => {
+      if (reduce) return;
+      const detail = (event as CustomEvent<{ direction?: "up" | "down" }>)
+        .detail;
+      sweepDir = detail?.direction === "down" ? -1 : 1;
+      sweepProgress = 0;
+      last = 0;
+      wake();
+    };
+
     const onVisibility = () => {
       last = 0;
       wake();
@@ -941,6 +997,7 @@ export function GradientASCII({
     intersection.observe(container);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("echodb:theme-wave", onThemeWave);
     document.addEventListener("visibilitychange", onVisibility);
     resize();
     wakeRef.current = wake;
@@ -954,6 +1011,7 @@ export function GradientASCII({
       intersection.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("echodb:theme-wave", onThemeWave);
       document.removeEventListener("visibilitychange", onVisibility);
       [fieldTarget, haloA, haloB].forEach((target) => {
         target.textures.forEach((texture) => gl.deleteTexture(texture));

@@ -248,6 +248,33 @@ export function ConnectSourceDialog({
                   {uploadError}
                 </p>
               )}
+
+              <div className="space-y-1.5 border-t border-border pt-3 text-[11px] leading-5 text-muted-foreground">
+                <p>
+                  Need a dataset? Try{" "}
+                  <a
+                    href="https://www.kaggle.com/datasets"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-foreground underline underline-offset-2 hover:text-primary"
+                  >
+                    Kaggle
+                  </a>
+                  , or export a table from your own database.
+                </p>
+                <p>
+                  From local Postgres:{" "}
+                  <code className="break-all bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                    \copy table_name TO &apos;data.csv&apos; CSV HEADER
+                  </code>
+                </p>
+                <p>
+                  From SQLite:{" "}
+                  <code className="break-all bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground">
+                    sqlite3 -header -csv db.sqlite &quot;SELECT * FROM table_name;&quot; &gt; data.csv
+                  </code>
+                </p>
+              </div>
             </div>
           ) : discovered ? (
             <div className="space-y-4">
@@ -330,6 +357,21 @@ export function ConnectSourceDialog({
                   required
                   className="h-10 rounded-none font-mono text-xs"
                 />
+                <span className="block text-[11px] leading-4 text-muted-foreground">
+                  Works with hosted PostgreSQL (Supabase, Neon, Render, RDS).
+                  For a local database, export a table to CSV and use{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab("csv");
+                      resetDialogState();
+                    }}
+                    className="text-foreground underline underline-offset-2 hover:text-primary"
+                  >
+                    Upload CSV
+                  </button>
+                  .
+                </span>
               </label>
 
               <div className="space-y-2 text-xs text-muted-foreground">
