@@ -1,6 +1,6 @@
 # EchoDB
 
-Ask questions in plain English, run SQL against PostgreSQL, and inspect the query and chart behind the answer.
+Ask questions in natural language, run SQL against PostgreSQL, and inspect the query and chart behind the answer.
 
 Live at [echodb.ad1tya.me](https://echodb.ad1tya.me).
 
@@ -23,54 +23,11 @@ Live at [echodb.ad1tya.me](https://echodb.ad1tya.me).
 
 The app runs on AWS (`ap-south-1`), provisioned with Terraform and deployed via GitHub Actions OIDC.
 
-```mermaid
-flowchart TB
-  User["Users"] -->|"HTTPS"| DNS["DNS"]
-  DNS -->|"TLS 1.3"| ALB
+<a href="docs/mermaid_diagram.png">
+  <img src="docs/mermaid_diagram.png" alt="Architecture" width="100%" />
+</a>
 
-  subgraph AWS["AWS Account (ap-south-1)"]
-    subgraph VPC["VPC (10.0.0.0/16)"]
-      subgraph Pub["Public Subnets (2 AZs)"]
-        ALB["Application Load Balancer\nACM TLS · 80 -> 443"]
-        ECS["ECS Fargate Spot\n1 task · 0.25 vCPU / 1 GB\nSG: port 3000 from ALB only"]
-        Seed["One-shot Seed Task\nECS RunTask"]
-      end
-
-      subgraph Priv["Private Subnets (2 AZs)"]
-        RDS[("RDS PostgreSQL 16\ndb.t4g.micro · gp3 encrypted\nSG: port 5432 from App only")]
-      end
-    end
-
-    subgraph Platform["Storage, Secrets & Observability"]
-      ECR["Amazon ECR\napp & seed repos · keep last 3"]
-      S3Seed[("S3 Seed Bucket\nprivate · AES-256")]
-      SSM["SSM Parameter Store\nSecureString secrets"]
-      CW["CloudWatch\n7-day logs · CPU & 5xx alarms"]
-      Budget["AWS Budgets\nmonthly cost alert"]
-    end
-
-    OIDC["IAM Role\nGitHub OIDC (no static keys)"]
-  end
-
-  subgraph CICD["CI/CD & External"]
-    GHA["GitHub Actions\ntests · build · deploy"]
-    Gemini["Gemini API"]
-  end
-
-  ALB -->|"port 3000"| ECS
-  ECS -->|"TLS · port 5432"| RDS
-  ECS -->|"HTTPS"| Gemini
-  ECS --> CW
-  ECR -->|"pull image"| ECS
-  ECR -->|"pull image"| Seed
-  SSM -.->|"inject secrets"| ECS
-  SSM -.->|"inject DB creds"| Seed
-  S3Seed -->|"sync CSVs"| Seed
-  Seed -->|"import 58k rows"| RDS
-  GHA -->|"AssumeRoleWithWebIdentity"| OIDC
-  OIDC -->|"push images"| ECR
-  OIDC -->|"rolling deploy"| ECS
-```
+<sub>Click the diagram to view full resolution.</sub>
 
 ## Running locally
 
