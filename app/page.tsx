@@ -34,7 +34,11 @@ import {
   resetDatasetWorkspace,
   runGenerateSQLQuery,
 } from "./actions";
-import { getSqlWriteOperation, isMissingWhereClause } from "@/lib/security";
+import {
+  MAX_CHART_SAMPLE_ROWS,
+  getSqlWriteOperation,
+  isMissingWhereClause,
+} from "@/lib/security";
 import { Button } from "@/components/ui/button";
 import { Config, Result } from "@/lib/types";
 import { Results } from "@/components/results";
@@ -421,9 +425,10 @@ export default function Page() {
         setChartLoading(true);
         try {
           const generation = await generateChartConfig(
-            result,
+            result.slice(0, MAX_CHART_SAMPLE_ROWS),
             question,
             sourceRef,
+            result.length,
           );
           if (currentRequestId === requestId.current) {
             setChartConfig(generation.config);

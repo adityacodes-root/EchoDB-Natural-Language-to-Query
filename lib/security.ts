@@ -3,7 +3,6 @@ import type { Result } from "@/lib/types";
 
 export const MAX_INPUT_LENGTH = 500;
 export const MAX_SQL_LENGTH = 4000;
-export const MAX_RESULT_ROWS = 1000;
 export const MAX_CHART_SAMPLE_ROWS = 50;
 export const MAX_CHAT_SAMPLE_ROWS = 30;
 
