@@ -251,9 +251,13 @@ export default function Page() {
     if (resettingWorkspace || activeSource.kind !== "builtin") return;
     setResettingWorkspace(true);
     try {
-      const { reset } = await resetDatasetWorkspace(activeSource.id);
+      const outcome = await resetDatasetWorkspace(activeSource.id);
+      if (!outcome.ok) {
+        toast.error(outcome.error);
+        return;
+      }
       setWorkspaceModified(false);
-      if (reset) {
+      if (outcome.reset) {
         toast.success(`Reset "${sourceLabel}" to the original data.`);
       }
       if (submitted) {
@@ -274,7 +278,11 @@ export default function Page() {
     if (activeSource.kind !== "csv" || resettingWorkspace) return;
     setResettingWorkspace(true);
     try {
-      await deleteCsvDataset(activeSource.tableName);
+      const outcome = await deleteCsvDataset(activeSource.tableName);
+      if (!outcome.ok) {
+        toast.error(outcome.error);
+        return;
+      }
       setCsvDatasets((current) =>
         current.filter((item) => item.tableName !== activeSource.tableName),
       );
@@ -379,32 +387,20 @@ export default function Page() {
     setLoadingStep(2);
 
     try {
-      let result:
-        | Result[]
-        | { message: string; affectedRows: number | null; operation: string };
+      const outcome = await runGenerateSQLQuery(query, sourceRef, {
+        question,
+        autoFix: allowAutoFix && !isWrite,
+      });
+      if (currentRequestId !== requestId.current) return;
+      if (!outcome.ok) {
+        setError(outcome.error);
+        return;
+      }
 
-      if (allowAutoFix && !isWrite) {
-        const outcome = (await runGenerateSQLQuery(query, sourceRef, {
-          question,
-          autoFix: true,
-        })) as {
-          result:
-            | Result[]
-            | { message: string; affectedRows: number | null; operation: string };
-          sql: string;
-          autoFixed: boolean;
-        };
-        if (currentRequestId !== requestId.current) return;
-        result = outcome.result;
-        if (outcome.autoFixed) {
-          setActiveQuery(outcome.sql);
-          toast.info("Adjusted the SQL automatically after a database error.");
-        }
-      } else {
-        result = (await runGenerateSQLQuery(query, sourceRef)) as
-          | Result[]
-          | { message: string; affectedRows: number | null; operation: string };
-        if (currentRequestId !== requestId.current) return;
+      const result = outcome.result;
+      if (outcome.autoFixed) {
+        setActiveQuery(outcome.sql);
+        toast.info("Adjusted the SQL automatically after a database error.");
       }
 
       if (isWrite && activeSource.kind === "builtin") {
@@ -431,7 +427,11 @@ export default function Page() {
             result.length,
           );
           if (currentRequestId === requestId.current) {
-            setChartConfig(generation.config);
+            if (generation.ok) {
+              setChartConfig(generation.config);
+            } else {
+              setChartError(generation.error);
+            }
           }
         } catch (chartGenerationError) {
           if (currentRequestId === requestId.current) {
@@ -535,10 +535,18 @@ export default function Page() {
     setLoadingStep(1);
 
     try {
-      const query = await generateQuery(question, sourceRef);
+      const generated = await generateQuery(question, sourceRef);
       if (currentRequestId !== requestId.current) return;
+      if (!generated.ok) {
+        setError(generated.error);
+        setLoading(false);
+        return;
+      }
+      const query = generated.sql;
       if (!query.trim()) {
-        throw new Error("No SQL query was generated. Try rephrasing your question.");
+        setError("No SQL query was generated. Try rephrasing your question.");
+        setLoading(false);
+        return;
       }
 
       const writeOp = getSqlWriteOperation(query);
@@ -1033,9 +1041,11 @@ export default function Page() {
                     className="mt-0.5 h-4 w-4 shrink-0 text-destructive"
                     aria-hidden="true"
                   />
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-medium">The query could not be completed</p>
-                    <p className="mt-1 text-muted-foreground">{error}</p>
+                    <p className="mt-1.5 whitespace-pre-wrap break-words leading-6 text-muted-foreground">
+                      {error}
+                    </p>
                   </div>
                 </div>
               )}

@@ -58,12 +58,12 @@ export const QueryViewer = ({
   const handleExplainQuery = async () => {
     setLoadingExplanation(true);
     try {
-      const { explanations } = await explainQuery(
-        inputValue,
-        activeQuery,
-        datasetId,
-      );
-      setQueryExplanations(explanations);
+      const outcome = await explainQuery(inputValue, activeQuery, datasetId);
+      if (!outcome.ok) {
+        toast.error(outcome.error);
+        return;
+      }
+      setQueryExplanations(outcome.explanations);
     } catch {
       toast.error("Could not explain this query. Try again.");
     } finally {

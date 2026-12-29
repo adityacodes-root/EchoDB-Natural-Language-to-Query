@@ -102,19 +102,26 @@ export function ConnectSourceDialog({
         sslRejectUnauthorized,
         allowWrites,
       });
+      if (!result.ok) {
+        setConnectError(result.error);
+        return;
+      }
+      const { label, allowWrites: resolvedAllowWrites, tables } = result;
       setUrl("");
-      const defaultSelected = result.tables.slice(0, 10).map((t) => t.tableName);
-      if (result.tables.length === 1) {
+      const defaultSelected = tables.slice(0, 10).map((t) => t.tableName);
+      if (tables.length === 1) {
         onPostgresConnected({
-          ...result,
-          selectedTables: [result.tables[0].tableName],
+          label,
+          allowWrites: resolvedAllowWrites,
+          tables,
+          selectedTables: [tables[0].tableName],
         });
-        toast.success(`Connected to ${result.label}.`);
+        toast.success(`Connected to ${label}.`);
         setOpen(false);
         resetDialogState();
         return;
       }
-      setDiscovered(result);
+      setDiscovered({ label, allowWrites: resolvedAllowWrites, tables });
       setSelectedTables(defaultSelected);
     } catch (err) {
       setConnectError(

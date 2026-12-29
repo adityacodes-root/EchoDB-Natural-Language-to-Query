@@ -88,9 +88,18 @@ export const Chatbot = ({
     if (loading) return;
     setLoading(true);
     try {
-      const result = (await runGenerateSQLQuery(pending.sql, sourceRef)) as
-        | Array<Record<string, unknown>>
-        | { message: string; affectedRows: number | null; operation: string };
+      const outcome = await runGenerateSQLQuery(pending.sql, sourceRef);
+      if (!outcome.ok) {
+        setMessages((current) =>
+          current.map((msg, i) =>
+            i === index
+              ? { ...msg, content: outcome.error, pendingWrite: undefined }
+              : msg,
+          ),
+        );
+        return;
+      }
+      const result = outcome.result;
       onWorkspaceModified?.();
       const summary = Array.isArray(result)
         ? `${pending.operation} completed (${result.length} ${result.length === 1 ? "row" : "rows"} returned).`

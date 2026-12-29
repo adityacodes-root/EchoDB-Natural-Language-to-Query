@@ -59,6 +59,30 @@ class GuardrailError extends Error {
   }
 }
 
+type ActionFailure = { ok: false; error: string };
+type QueryResult =
+  | Result[]
+  | { message: string; affectedRows: number | null; operation: string };
+
+function toActionFailure(error: unknown, fallback: string): ActionFailure {
+  if (error instanceof GuardrailError) {
+    return { ok: false, error: error.message };
+  }
+  console.error("Server action error:", error);
+  const msg = error instanceof Error ? error.message : "";
+  const quotaMessage = formatGeminiQuotaError(msg);
+  if (quotaMessage) {
+    return { ok: false, error: quotaMessage };
+  }
+  if (/ETIMEDOUT|ECONNRESET|Connection terminated|timeout/i.test(msg)) {
+    return {
+      ok: false,
+      error: "Timed out reaching the database. Please try again.",
+    };
+  }
+  return { ok: false, error: fallback };
+}
+
 type ResolvedSource = {
   kind: "builtin" | "csv" | "postgres";
   label: string;
@@ -67,9 +91,70 @@ type ResolvedSource = {
   allowedTables: string[];
   enforceAllowlist: boolean;
   allowWrites: boolean;
+  columnSummary: string;
+  examples: string[];
   csvTableName?: string;
   externalConfig?: ExternalConnectionConfig;
 };
+
+const MAX_HELP_TABLES = 6;
+const MAX_HELP_COLS = 10;
+
+function formatTableColumns(tableName: string, columns: string[]): string {
+  const shown = columns.slice(0, MAX_HELP_COLS).join(", ");
+  const extra = columns.length > MAX_HELP_COLS ? `, +${columns.length - MAX_HELP_COLS} more` : "";
+  return `- ${tableName}: ${shown}${extra}`;
+}
+
+function buildGenericExamples(
+  tables: Array<{ tableName: string; fields: Array<{ name: string; sqlType: string }>; foreignKeys?: string[] }>,
+): string[] {
+  if (tables.length === 0) return [];
+  const first = tables[0];
+  const examples: string[] = [
+    `How many rows are in ${first.tableName}?`,
+    `Preview the first 25 rows of ${first.tableName}.`,
+  ];
+
+  const numericCol = first.fields.find(
+    (f) => /INT|NUMERIC|DECIMAL|DOUBLE|REAL|FLOAT/i.test(f.sqlType) && !/^id$|_id$/i.test(f.name),
+  );
+  if (numericCol) {
+    examples.push(`Show the top 10 rows in ${first.tableName} ordered by ${numericCol.name}.`);
+  } else if (tables.length > 1) {
+    examples.push(`Compare row counts across ${tables.slice(0, 3).map((t) => t.tableName).join(", ")}.`);
+  } else {
+    const textCol = first.fields.find((f) => /TEXT|CHAR/i.test(f.sqlType));
+    if (textCol) {
+      examples.push(`Count rows in ${first.tableName} grouped by ${textCol.name}.`);
+    }
+  }
+  return examples.slice(0, 3);
+}
+
+function formatSchemaHelp(source: ResolvedSource): string {
+  const kindLabel =
+    source.kind === "builtin"
+      ? "Built-in dataset"
+      : source.kind === "csv"
+        ? "Uploaded CSV"
+        : "Connected database";
+  const examplesBlock = source.examples.length
+    ? `Try asking:\n${source.examples.slice(0, 3).map((q) => `- ${q}`).join("\n")}`
+    : "";
+  return [
+    `Current source (${kindLabel}): ${source.label}\n${source.columnSummary}`,
+    examplesBlock,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function isSecurityRejection(reason: string): boolean {
+  return /\b(?:prompt\s*injection|system\s*(?:prompt|instructions?|catalog)|secret|api\s*key|drop|alter|create|truncate|grant|revoke|copy\b|stacked\s*statement|read-only)\b/i.test(
+    reason,
+  );
+}
 
 function normalizeSourceRef(ref: DatasetId | SourceRef): SourceRef {
   if (typeof ref === "string") {
@@ -151,6 +236,11 @@ async function resolveSource(rawRef: DatasetId | SourceRef): Promise<ResolvedSou
       allowedTables: [dataset.tableName],
       enforceAllowlist: false,
       allowWrites: isWriteQueriesEnabled(),
+      columnSummary: formatTableColumns(
+        dataset.tableName,
+        dataset.fields.map((f) => f.name),
+      ),
+      examples: dataset.suggestions.slice(0, 3).map((s) => s.query),
     };
   }
 
@@ -173,6 +263,13 @@ async function resolveSource(rawRef: DatasetId | SourceRef): Promise<ResolvedSou
       allowedTables: [csv.tableName],
       enforceAllowlist: false,
       allowWrites: isWriteQueriesEnabled(),
+      columnSummary: formatTableColumns(
+        csv.tableName,
+        csv.fields.map((f) => f.name),
+      ),
+      examples: buildGenericExamples([
+        { tableName: csv.tableName, fields: csv.fields },
+      ]),
       csvTableName: csv.tableName,
     };
   }
@@ -196,6 +293,18 @@ async function resolveSource(rawRef: DatasetId | SourceRef): Promise<ResolvedSou
     );
   }
 
+  const shownTables = activeTables.slice(0, MAX_HELP_TABLES);
+  const extraTables = activeTables.length - shownTables.length;
+  const columnSummary = [
+    ...shownTables.map((t) =>
+      formatTableColumns(
+        t.tableName,
+        t.fields.map((f) => f.name),
+      ),
+    ),
+    ...(extraTables > 0 ? [`- +${extraTables} more tables (check Explore schema)`] : []),
+  ].join("\n");
+
   return {
     kind: "postgres",
     label: config.label,
@@ -204,6 +313,8 @@ async function resolveSource(rawRef: DatasetId | SourceRef): Promise<ResolvedSou
     allowedTables: activeTables.map((t) => t.tableName),
     enforceAllowlist: true,
     allowWrites: config.allowWrites && isWriteQueriesEnabled(),
+    columnSummary,
+    examples: buildGenericExamples(activeTables),
     externalConfig: config,
   };
 }
@@ -242,10 +353,17 @@ export const listCustomSources = async (): Promise<{
   return { csvDatasets, externalConnection };
 };
 
-export const deleteCsvDataset = async (tableName: string) => {
-  await enforceRateLimit("meta");
-  const schemaName = await readWorkspaceSchema();
-  return deleteWorkspaceCsvDataset(schemaName, tableName);
+export const deleteCsvDataset = async (
+  tableName: string,
+): Promise<{ ok: true; deleted: boolean } | ActionFailure> => {
+  try {
+    await enforceRateLimit("meta");
+    const schemaName = await readWorkspaceSchema();
+    const { deleted } = await deleteWorkspaceCsvDataset(schemaName, tableName);
+    return { ok: true, deleted };
+  } catch (error) {
+    return toActionFailure(error, "Could not remove CSV.");
+  }
 };
 
 export const connectExternalPostgres = async (params: {
@@ -253,54 +371,76 @@ export const connectExternalPostgres = async (params: {
   ssl: boolean;
   sslRejectUnauthorized: boolean;
   allowWrites: boolean;
-}): Promise<{
-  label: string;
-  allowWrites: boolean;
-  tables: ExternalTableInfo[];
-}> => {
-  await enforceRateLimit("meta");
-
-  const { url, label } = await validateExternalPostgresUrl(params.url);
-  const config: ExternalConnectionConfig = {
-    url,
-    label,
-    allowWrites: Boolean(params.allowWrites) && isWriteQueriesEnabled(),
-    ssl: Boolean(params.ssl),
-    sslRejectUnauthorized: Boolean(params.sslRejectUnauthorized),
-  };
-
-  let tables: ExternalTableInfo[];
+}): Promise<
+  | {
+      ok: true;
+      label: string;
+      allowWrites: boolean;
+      tables: ExternalTableInfo[];
+    }
+  | ActionFailure
+> => {
   try {
-    tables = await introspectExternalDatabase(config, { bypassCache: true });
+    await enforceRateLimit("meta");
+
+    let validated: { url: string; label: string };
+    try {
+      validated = await validateExternalPostgresUrl(params.url);
+    } catch (error) {
+      throw new GuardrailError(
+        error instanceof Error
+          ? error.message
+          : "Invalid PostgreSQL connection URL.",
+      );
+    }
+
+    const config: ExternalConnectionConfig = {
+      url: validated.url,
+      label: validated.label,
+      allowWrites: Boolean(params.allowWrites) && isWriteQueriesEnabled(),
+      ssl: Boolean(params.ssl),
+      sslRejectUnauthorized: Boolean(params.sslRejectUnauthorized),
+    };
+
+    let tables: ExternalTableInfo[];
+    try {
+      tables = await introspectExternalDatabase(config, { bypassCache: true });
+    } catch (error) {
+      console.error("External DB introspection failed:", error);
+      await closeExternalPool(config);
+      throw new GuardrailError(
+        "Could not connect to that PostgreSQL database. Check the URL, TLS setting, and firewall rules.",
+      );
+    }
+
+    if (tables.length === 0) {
+      await closeExternalPool(config);
+      throw new GuardrailError(
+        "Connected, but no tables or views were found in the public schema.",
+      );
+    }
+
+    const cookieStore = await cookies();
+    cookieStore.set(BYODB_COOKIE_NAME, encryptExternalConfig(config), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: BYODB_TTL_SECONDS,
+    });
+
+    return {
+      ok: true,
+      label: config.label,
+      allowWrites: config.allowWrites,
+      tables,
+    };
   } catch (error) {
-    console.error("External DB introspection failed:", error);
-    await closeExternalPool(config);
-    throw new GuardrailError(
-      "Could not connect to that PostgreSQL database. Check the URL, TLS setting, and firewall rules.",
+    return toActionFailure(
+      error,
+      "Could not connect to that PostgreSQL database.",
     );
   }
-
-  if (tables.length === 0) {
-    await closeExternalPool(config);
-    throw new GuardrailError(
-      "Connected, but no tables or views were found in the public schema.",
-    );
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(BYODB_COOKIE_NAME, encryptExternalConfig(config), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: BYODB_TTL_SECONDS,
-  });
-
-  return {
-    label: config.label,
-    allowWrites: config.allowWrites,
-    tables,
-  };
 };
 
 export const disconnectExternalPostgres = async () => {
@@ -318,11 +458,18 @@ export const getDatasetWorkspaceStatus = async (datasetId: DatasetId) => {
   return { modified };
 };
 
-export const resetDatasetWorkspace = async (datasetId: DatasetId) => {
-  await enforceRateLimit("meta");
-  const dataset = getDataset(datasetId);
-  const schemaName = await readWorkspaceSchema();
-  return resetWorkspaceTable(schemaName, dataset.tableName);
+export const resetDatasetWorkspace = async (
+  datasetId: DatasetId,
+): Promise<{ ok: true; reset: boolean } | ActionFailure> => {
+  try {
+    await enforceRateLimit("meta");
+    const dataset = getDataset(datasetId);
+    const schemaName = await readWorkspaceSchema();
+    const { reset } = await resetWorkspaceTable(schemaName, dataset.tableName);
+    return { ok: true, reset };
+  } catch (error) {
+    return toActionFailure(error, "Could not reset this dataset.");
+  }
 };
 
 const MAX_CHAT_HISTORY_TURNS = 6;
@@ -396,11 +543,11 @@ class RecoverableSqlError extends Error {
   }
 }
 
-export const generateQuery = async (
+async function generateQueryInternal(
   input: string,
   sourceRef: DatasetId | SourceRef,
   history?: ChatTurn[],
-) => {
+): Promise<string> {
   await enforceRateLimit("query");
 
   const checkedInput = validateUserInput(input);
@@ -470,10 +617,13 @@ export const generateQuery = async (
     });
 
     if (result.object.status === "rejected" || !result.object.query.trim()) {
-      throw new GuardrailError(
+      const reason =
         result.object.reason.trim() ||
-        `I can only answer questions about ${source.label}.`,
-      );
+        `That question doesn't match the columns in ${source.label}.`;
+      const message = isSecurityRejection(reason)
+        ? reason
+        : `${reason}\n\n${formatSchemaHelp(source)}`;
+      throw new GuardrailError(message);
     }
 
     const validatedSql = validateSqlQuery(result.object.query, source.allowedTables, {
@@ -506,6 +656,23 @@ export const generateQuery = async (
       );
     }
     throw new GuardrailError(
+      "Failed to generate SQL query. Please try rephrasing your question.",
+    );
+  }
+}
+
+// Return errors as values so Next.js doesn't redact them in production builds
+export const generateQuery = async (
+  input: string,
+  sourceRef: DatasetId | SourceRef,
+  history?: ChatTurn[],
+): Promise<{ ok: true; sql: string } | ActionFailure> => {
+  try {
+    const sql = await generateQueryInternal(input, sourceRef, history);
+    return { ok: true, sql };
+  } catch (error) {
+    return toActionFailure(
+      error,
       "Failed to generate SQL query. Please try rephrasing your question.",
     );
   }
@@ -549,7 +716,7 @@ async function executeValidatedSqlInternal(
     if (pgCode === "42P01") {
       const relationMatch = pgMessage.match(/relation "([^"]+)" does not exist/i);
       if (source.kind === "builtin") {
-        throw new Error(
+        throw new GuardrailError(
           `The "${source.label}" table is missing. Run npm.cmd run seed to import the datasets.`,
         );
       }
@@ -559,7 +726,9 @@ async function executeValidatedSqlInternal(
       throw new RecoverableSqlError(pgCode, pgMessage, userMsg);
     }
     if (pgCode === "57014") {
-      throw new Error("The query timed out. Try narrowing your filters or adding a LIMIT.");
+      throw new GuardrailError(
+        "The query timed out. Try narrowing your filters or adding a LIMIT.",
+      );
     }
     if (pgCode === "23502") {
       throw new GuardrailError(
@@ -585,7 +754,9 @@ async function executeValidatedSqlInternal(
                 : "The generated SQL had a syntax error. Try rephrasing.";
       throw new RecoverableSqlError(pgCode, pgMessage, userMsg);
     }
-    throw new Error("The database could not execute that query. Please try rephrasing.");
+    throw new GuardrailError(
+      "The database could not execute that query. Please try rephrasing.",
+    );
   }
 
   const firstKeyword = validatedSql
@@ -656,11 +827,11 @@ async function repairSqlWithAi(
   }
 }
 
-export const runGenerateSQLQuery = async (
+async function runGenerateSQLQueryInternal(
   query: string,
   sourceRef: DatasetId | SourceRef,
   options?: { question?: string; autoFix?: boolean },
-) => {
+): Promise<{ result: QueryResult; sql: string; autoFixed: boolean }> {
   const source = await resolveSource(sourceRef);
   const validated = validateSqlQuery(query, source.allowedTables, {
     allowWrites: source.allowWrites,
@@ -672,9 +843,7 @@ export const runGenerateSQLQuery = async (
 
   try {
     const result = await executeValidatedSqlInternal(validated.sql, source);
-    return options?.autoFix
-      ? { result, sql: validated.sql, autoFixed: false }
-      : result;
+    return { result, sql: validated.sql, autoFixed: false };
   } catch (error) {
     if (
       options?.autoFix &&
@@ -705,25 +874,50 @@ export const runGenerateSQLQuery = async (
     }
     throw error;
   }
+}
+
+export const runGenerateSQLQuery = async (
+  query: string,
+  sourceRef: DatasetId | SourceRef,
+  options?: { question?: string; autoFix?: boolean },
+): Promise<
+  { ok: true; result: QueryResult; sql: string; autoFixed: boolean } | ActionFailure
+> => {
+  try {
+    const outcome = await runGenerateSQLQueryInternal(query, sourceRef, options);
+    return { ok: true, ...outcome };
+  } catch (error) {
+    return toActionFailure(
+      error,
+      "The database could not execute that query. Please try rephrasing.",
+    );
+  }
 };
 
 export const explainQuery = async (
   input: string,
   sqlQuery: string,
   sourceRef: DatasetId | SourceRef,
-) => {
-  await enforceRateLimit("meta");
-
-  const checkedInput = validateUserInput(input);
-  if (!checkedInput.ok) {
-    throw new GuardrailError(checkedInput.message);
-  }
-
-  if (typeof sqlQuery !== "string" || !sqlQuery.trim() || sqlQuery.length > MAX_SQL_LENGTH) {
-    throw new GuardrailError("Invalid SQL query.");
-  }
-
+): Promise<
+  | { ok: true; explanations: z.infer<typeof explanationsSchema> }
+  | ActionFailure
+> => {
   try {
+    await enforceRateLimit("meta");
+
+    const checkedInput = validateUserInput(input);
+    if (!checkedInput.ok) {
+      return { ok: false, error: checkedInput.message };
+    }
+
+    if (
+      typeof sqlQuery !== "string" ||
+      !sqlQuery.trim() ||
+      sqlQuery.length > MAX_SQL_LENGTH
+    ) {
+      return { ok: false, error: "Invalid SQL query." };
+    }
+
     const source = await resolveSource(sourceRef);
     const result = await generateObject({
       model: google("gemini-2.5-flash"),
@@ -741,13 +935,9 @@ export const explainQuery = async (
     Break the query into unique sections and explain each concisely for a non-expert. If a section needs no explanation, leave its explanation empty.`,
       prompt: `<user_question>\n${checkedInput.value}\n</user_question>\n\n<sql_query>\n${sqlQuery.trim()}\n</sql_query>`,
     });
-    return result.object;
-  } catch (e) {
-    if (e instanceof GuardrailError) {
-      throw e;
-    }
-    console.error("explainQuery failed:", e);
-    throw new Error("Failed to explain query.");
+    return { ok: true, explanations: result.object.explanations };
+  } catch (error) {
+    return toActionFailure(error, "Failed to explain query.");
   }
 };
 
@@ -756,29 +946,29 @@ export const generateChartConfig = async (
   userQuery: string,
   sourceRef: DatasetId | SourceRef,
   totalRowCount?: number,
-) => {
-  await enforceRateLimit("meta");
-
-  const checkedInput = validateUserInput(userQuery);
-  if (!checkedInput.ok) {
-    throw new GuardrailError(checkedInput.message);
-  }
-
-  const source = await resolveSource(sourceRef);
-  const { sampledRows } = sampleResultsForPrompt(
-    results,
-    MAX_CHART_SAMPLE_ROWS,
-  );
-  const reportedTotalRows =
-    typeof totalRowCount === "number" && totalRowCount >= sampledRows.length
-      ? totalRowCount
-      : results.length;
-  const sampleNote =
-    reportedTotalRows > sampledRows.length
-      ? `Showing the first ${sampledRows.length} of ${reportedTotalRows} total rows.`
-      : `Showing all ${reportedTotalRows} rows.`;
-
+): Promise<{ ok: true; config: Config } | ActionFailure> => {
   try {
+    await enforceRateLimit("meta");
+
+    const checkedInput = validateUserInput(userQuery);
+    if (!checkedInput.ok) {
+      return { ok: false, error: checkedInput.message };
+    }
+
+    const source = await resolveSource(sourceRef);
+    const { sampledRows } = sampleResultsForPrompt(
+      results,
+      MAX_CHART_SAMPLE_ROWS,
+    );
+    const reportedTotalRows =
+      typeof totalRowCount === "number" && totalRowCount >= sampledRows.length
+        ? totalRowCount
+        : results.length;
+    const sampleNote =
+      reportedTotalRows > sampledRows.length
+        ? `Showing the first ${sampledRows.length} of ${reportedTotalRows} total rows.`
+        : `Showing all ${reportedTotalRows} rows.`;
+
     const { object: config } = await generateObject({
       model: google("gemini-2.5-flash"),
       maxTokens: 500,
@@ -817,13 +1007,9 @@ export const generateChartConfig = async (
     });
 
     const updatedConfig: Config = { ...config, colors };
-    return { config: updatedConfig };
-  } catch (e) {
-    if (e instanceof GuardrailError) {
-      throw e;
-    }
-    console.error("generateChartConfig failed:", e);
-    throw new Error("Failed to generate chart suggestion.");
+    return { ok: true, config: updatedConfig };
+  } catch (error) {
+    return toActionFailure(error, "Failed to generate chart suggestion.");
   }
 };
 
@@ -870,7 +1056,7 @@ export const handleChatbotQuery = async (
         ? ", as well as run sandboxed INSERT, UPDATE, and DELETE queries"
         : " (read-only mode)";
       return {
-        answer: `I can query and summarize ${source.label} using plain English—counts, filters, groupings, comparisons, and multi-turn follow-ups${writeHint}. Ask a question about the data to get started, and click "View SQL" under any answer to inspect the query.`,
+        answer: `I can query and summarize ${source.label} using plain English—counts, filters, groupings, comparisons, and multi-turn follow-ups${writeHint}. Click "View SQL" under any answer to inspect the query.\n\n${formatSchemaHelp(source)}`,
       };
     }
     if (/^(?:thanks|thank you|thx|ty)(?:\s+so\s+much)?$/.test(normalizedGreeting)) {
@@ -892,7 +1078,7 @@ export const handleChatbotQuery = async (
       };
     }
 
-    const query = await generateQuery(checkedInput.value, sourceRef, history);
+    const query = await generateQueryInternal(checkedInput.value, sourceRef, history);
     if (!query) {
       return {
         answer:
@@ -917,14 +1103,10 @@ export const handleChatbotQuery = async (
       };
     }
 
-    const outcome = (await runGenerateSQLQuery(query, sourceRef, {
+    const outcome = await runGenerateSQLQueryInternal(query, sourceRef, {
       question: checkedInput.value,
       autoFix: true,
-    })) as {
-      result: Result[] | { message: string; affectedRows: number | null; operation: string };
-      sql: string;
-      autoFixed: boolean;
-    };
+    });
 
     const result = outcome.result;
     if (!result || (Array.isArray(result) && result.length === 0)) {
