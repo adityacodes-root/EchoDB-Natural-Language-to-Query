@@ -8,15 +8,17 @@ import {
   Code2,
   Loader2,
   Send,
+  Table2,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { ChatbotPreview } from "./chatbot-preview";
 import { handleChatbotQuery, runGenerateSQLQuery } from "@/app/actions";
 import { DATASETS, type DatasetId } from "@/lib/datasets";
 import { toSourceRef, type ActiveSource } from "@/lib/data-source";
-import type { ChatTurn } from "@/lib/types";
+import type { ChatTurn, Result } from "@/lib/types";
 
 type PendingChatWrite = {
   sql: string;
@@ -26,6 +28,10 @@ type PendingChatWrite = {
 
 type Message = ChatTurn & {
   autoFixed?: boolean;
+  rowCount?: number;
+  truncated?: boolean;
+  rows?: Result[];
+  columns?: string[];
   pendingWrite?: PendingChatWrite;
 };
 
@@ -39,10 +45,12 @@ export const Chatbot = ({
   datasetId,
   source,
   onWorkspaceModified,
+  onOpenSql,
 }: {
   datasetId?: DatasetId;
   source?: ActiveSource;
   onWorkspaceModified?: () => void;
+  onOpenSql?: (sql: string, question?: string) => void;
 }) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [openSqlIndex, setOpenSqlIndex] = useState<number | null>(null);
@@ -180,6 +188,11 @@ export const Chatbot = ({
           content: response.answer,
           ...(response.sql ? { sql: response.sql } : {}),
           ...(response.autoFixed ? { autoFixed: true } : {}),
+          ...(response.rowCount !== undefined ? { rowCount: response.rowCount } : {}),
+          ...(response.truncated ? { truncated: true } : {}),
+          ...(response.rows && response.columns
+            ? { rows: response.rows, columns: response.columns }
+            : {}),
           ...(response.pendingWrite ? { pendingWrite: response.pendingWrite } : {}),
         },
       ]);
@@ -316,25 +329,57 @@ export const Chatbot = ({
                     </div>
                   )}
                 </div>
+                {message.role === "assistant" &&
+                  message.rows &&
+                  message.columns &&
+                  message.rows.length > 1 && (
+                    <ChatbotPreview
+                      rows={message.rows}
+                      columns={message.columns}
+                      totalCount={message.rowCount}
+                    />
+                  )}
                 {message.role === "assistant" && message.sql && (
                   <div className="mt-1.5 w-full min-w-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenSqlIndex((current) =>
-                          current === index ? null : index,
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-primary"
-                    >
-                      <Code2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>{openSqlIndex === index ? "Hide SQL" : "View SQL"}</span>
-                      {message.autoFixed && (
-                        <span className="text-[9px] uppercase tracking-[0.12em] text-primary">
-                          · auto-fixed
-                        </span>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenSqlIndex((current) =>
+                            current === index ? null : index,
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-primary"
+                      >
+                        <Code2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{openSqlIndex === index ? "Hide SQL" : "View SQL"}</span>
+                        {message.autoFixed && (
+                          <span className="text-[9px] uppercase tracking-[0.12em] text-primary">
+                            · auto-fixed
+                          </span>
+                        )}
+                      </button>
+                      {onOpenSql && !message.pendingWrite && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const prevUser = messages[index - 1];
+                            onOpenSql(
+                              message.sql!,
+                              prevUser?.role === "user" ? prevUser.content : undefined,
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 px-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-primary"
+                        >
+                          <Table2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>
+                            {message.rowCount && message.rowCount > 1
+                              ? `Open in table (${message.rowCount.toLocaleString()})`
+                              : "Open in table"}
+                          </span>
+                        </button>
                       )}
-                    </button>
+                    </div>
                     {openSqlIndex === index && (
                       <div className="mt-1.5 w-full min-w-0 overflow-hidden border border-border bg-background">
                         <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-popover/60 px-2.5 py-1.5">

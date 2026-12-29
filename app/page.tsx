@@ -516,12 +516,12 @@ export default function Page() {
     );
   };
 
-  const handleRunEditedSql = (sql: string) => {
+  const handleRunEditedSql = (sql: string, overrideQuestion?: string) => {
     const trimmed = sql.trim();
     if (!trimmed || loading) return;
 
     const currentRequestId = ++requestId.current;
-    const question = submittedQuestion || "Custom SQL query";
+    const question = overrideQuestion?.trim() || submittedQuestion || "Custom SQL query";
     clearExistingData();
     setActiveQuery(trimmed);
     setSubmitted(true);
@@ -1027,6 +1027,9 @@ export default function Page() {
                     if (activeSource.kind === "builtin") {
                       setWorkspaceModified(true);
                     }
+                  }}
+                  onOpenSql={(sql, question) => {
+                    handleRunEditedSql(sql, question);
                   }}
                 />
               </div>

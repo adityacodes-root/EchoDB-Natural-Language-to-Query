@@ -19,10 +19,12 @@ export const ChatbotDialog = ({
   datasetId,
   source,
   onWorkspaceModified,
+  onOpenSql,
 }: {
   datasetId?: DatasetId;
   source?: ActiveSource;
   onWorkspaceModified?: () => void;
+  onOpenSql?: (sql: string, question?: string) => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -61,6 +63,14 @@ export const ChatbotDialog = ({
             datasetId={datasetId}
             source={source}
             onWorkspaceModified={onWorkspaceModified}
+            onOpenSql={
+              onOpenSql
+                ? (sql, question) => {
+                    setIsOpen(false);
+                    onOpenSql(sql, question);
+                  }
+                : undefined
+            }
           />
         </div>
       </DialogContent>
