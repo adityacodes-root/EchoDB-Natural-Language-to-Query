@@ -541,7 +541,7 @@ export default function Page() {
     void executeSql(trimmed, question, currentRequestId, false);
   };
 
-  const handlePreviewTable = (targetTable?: string) => {
+  const handlePreviewTable = (targetTable?: string, latestFirst = false) => {
     if (loading) return;
     const tableName =
       targetTable ??
@@ -555,9 +555,20 @@ export default function Page() {
     const quoted = /^[a-z_][a-z0-9_]*$/.test(tableName)
       ? tableName
       : `"${tableName.replace(/"/g, '""')}"`;
-    const sql = `SELECT * FROM ${quoted} LIMIT 25`;
+
+    let orderClause = "";
+    if (latestFirst || (activeSource.kind === "builtin" && workspaceModified)) {
+      const fields = getSourceFields(activeSource);
+      const hasId = fields.some((f) => f.name.toLowerCase() === "id");
+      orderClause = hasId ? " ORDER BY id DESC" : " ORDER BY ctid DESC";
+    }
+
+    const sql = `SELECT * FROM ${quoted}${orderClause} LIMIT 25`;
     const currentRequestId = ++requestId.current;
-    const label = `Preview ${tableName} (first 25 rows)`;
+    const label =
+      latestFirst || (activeSource.kind === "builtin" && workspaceModified)
+        ? `Latest 25 rows in ${tableName}`
+        : `Preview ${tableName} (first 25 rows)`;
 
     clearExistingData();
     setSubmitted(true);
@@ -629,20 +640,32 @@ export default function Page() {
             <section className="grid gap-8 border-b border-border pb-8 pt-7 sm:pb-9 sm:pt-9 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-center lg:gap-12">
               <div className="min-w-0">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">
-                  Data explorations /{" "}
-                  {activeSource.kind === "builtin"
-                    ? "Dataset"
-                    : activeSource.kind === "csv"
-                      ? "Uploaded CSV"
-                      : "External DB"}
+                  Interactive SQL workspace
                 </p>
-                <h1 className="mt-4 max-w-3xl text-balance break-words font-serif text-[clamp(2rem,5vw,3.75rem)] font-normal leading-[1.04] tracking-[-0.04em]">
-                  {sourceLabel}.
+                <h1 className="mt-4 max-w-2xl text-balance font-serif text-[clamp(2rem,4.6vw,3.5rem)] font-normal leading-[1.06] tracking-[-0.04em]">
+                  Ask your database in plain English.
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-muted-foreground sm:mt-5 sm:text-base sm:leading-7">
-                  {sourceDescription} Ask a question, get the result, and
-                  inspect the SQL that produced it.
+                  Run questions or safe sandbox edits, inspect and edit the
+                  generated SQL, and view results as tables or charts. Use a
+                  built-in dataset, upload a CSV, or connect PostgreSQL.
                 </p>
+                <div className="mt-6 max-w-xl border-t border-border/70 pt-3.5 text-xs leading-5 text-muted-foreground">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {activeSource.kind === "builtin"
+                      ? "Active dataset"
+                      : activeSource.kind === "csv"
+                        ? "Uploaded CSV"
+                        : "Connected database"}
+                  </span>
+                  <span aria-hidden="true" className="mx-2 text-border">
+                    ·
+                  </span>
+                  <span className="font-medium text-foreground">
+                    {sourceLabel}
+                  </span>
+                  <p className="mt-1">{sourceDescription}</p>
+                </div>
               </div>
               <div>
                 <div className="mb-3">
@@ -1176,12 +1199,19 @@ export default function Page() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handlePreviewTable()}
+                      onClick={() =>
+                        handlePreviewTable(
+                          undefined,
+                          operationResult.operation === "INSERT",
+                        )
+                      }
                       disabled={loading}
                       className="button-feedback inline-flex h-8 items-center gap-1.5 border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-50"
                     >
                       <Eye className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                      Preview table
+                      {operationResult.operation === "INSERT"
+                        ? "View latest rows"
+                        : "Preview table"}
                     </button>
                     {activeSource.kind === "builtin" && workspaceModified && (
                       <button
@@ -1223,6 +1253,15 @@ export default function Page() {
                   chartError={chartError}
                   columns={columns}
                   source={activeSource}
+                  isPreview={
+                    submittedQuestion.startsWith("Preview ") ||
+                    submittedQuestion.startsWith("Latest 25 rows in ")
+                  }
+                  defaultSortNewest={
+                    activeSource.kind === "builtin" &&
+                    workspaceModified &&
+                    !/\border\s+by\b/i.test(activeQuery)
+                  }
                 />
               )}
             </div>

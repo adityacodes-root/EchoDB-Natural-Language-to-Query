@@ -36,6 +36,8 @@ interface ResultsProps {
   columns: string[];
   datasetId?: DatasetId;
   source?: ActiveSource;
+  isPreview?: boolean;
+  defaultSortNewest?: boolean;
 }
 
 const ISO_DATE_VALUE_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}|$)/;
@@ -106,20 +108,27 @@ export function Results({
   columns,
   datasetId,
   source,
+  isPreview = false,
+  defaultSortNewest = false,
 }: ResultsProps) {
+  const defaultFilterColumn =
+    columns.find((col) => col.toLowerCase() !== "id") ?? columns[0] ?? "";
+  const idColumn = columns.find((col) => col.toLowerCase() === "id");
+  const getInitialSort = (): { column: string; direction: SortDirection } | null =>
+    defaultSortNewest && idColumn ? { column: idColumn, direction: "desc" } : null;
   const [viewMode, setViewMode] = useState<"table" | "chart">("table");
   const [copied, setCopied] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [searchTerm, setSearchTerm] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFilters>({});
-  const [filterColumn, setFilterColumn] = useState(columns[0] ?? "");
+  const [filterColumn, setFilterColumn] = useState(defaultFilterColumn);
   const [filterValue, setFilterValue] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [sort, setSort] = useState<{
     column: string;
     direction: SortDirection;
-  } | null>(null);
+  } | null>(getInitialSort);
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const filteredResults = useMemo(
     () =>
@@ -143,11 +152,18 @@ export function Results({
     setPage(1);
     setSearchTerm("");
     setColumnFilters({});
-    setFilterColumn(columns[0] ?? "");
+    setFilterColumn(
+      columns.find((col) => col.toLowerCase() !== "id") ?? columns[0] ?? "",
+    );
     setFilterValue("");
     setFilterOpen(false);
-    setSort(null);
-  }, [results, columns]);
+    const nextIdColumn = columns.find((col) => col.toLowerCase() === "id");
+    setSort(
+      defaultSortNewest && nextIdColumn
+        ? { column: nextIdColumn, direction: "desc" }
+        : null,
+    );
+  }, [results, columns, defaultSortNewest]);
 
   useEffect(() => {
     tableScrollRef.current?.scrollTo({ top: 0, left: 0, behavior: "auto" });
@@ -228,6 +244,7 @@ export function Results({
               ` matching · ${results.length.toLocaleString()} total`}{" "}
             · {columns.length}{" "}
             {columns.length === 1 ? "field" : "fields"}
+            {isPreview && " · preview only (search & filters cover these rows)"}
           </p>
         </div>
 
@@ -303,7 +320,11 @@ export function Results({
                 setSearchTerm(event.target.value);
                 setPage(1);
               }}
-              placeholder="Search all result fields"
+              placeholder={
+                results.length > pageSize
+                  ? `Search all ${results.length.toLocaleString()} returned rows`
+                  : "Search all result fields"
+              }
               className="h-10 w-full border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
@@ -372,6 +393,11 @@ export function Results({
               Add filter
             </button>
           </form>
+        )}
+        {filterOpen && filterValue.trim() && (
+          <p className="text-[11px] text-muted-foreground">
+            Press Enter or click Add filter to apply this filter.
+          </p>
         )}
 
         {Object.keys(columnFilters).length > 0 && (

@@ -251,7 +251,7 @@ export const DATASETS: Record<DatasetId, DatasetDefinition> = {
     description:
       "Explore company valuations, industries, investors, and geography.",
     promptNotes:
-      "Valuations are in billions of US dollars. select_investors is a comma-separated list (split in PostgreSQL with unnest(string_to_array(select_investors, ','))). date_joined is the date the company reached unicorn status.",
+      "Valuations are in billions of US dollars. select_investors is a comma-separated list (split in PostgreSQL with unnest(string_to_array(select_investors, ','))). date_joined is the date the company reached unicorn status. Standard industry values include 'Fintech', 'Internet software & services', 'E-commerce & direct-to-consumer', 'Artificial intelligence', 'Health', 'Supply chain, logistics, & delivery', 'Cybersecurity', 'Data management & analytics', 'Edtech', and 'Hardware' (source data has mixed casing like 'Artificial Intelligence' and typos like 'Finttech', so always filter industry with ILIKE).",
     fields: unicornFields,
     suggestions: [
       { category: "Geography", query: "Which countries have the most unicorn companies?" },

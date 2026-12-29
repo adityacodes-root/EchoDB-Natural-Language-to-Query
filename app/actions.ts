@@ -501,6 +501,7 @@ const RECOVERABLE_PG_CODES = new Set([
   "42883", // undefined_function
   "42P01", // undefined_table
   "42702", // ambiguous_column
+  "42803", // grouping_error
 ]);
 
 function formatChatHistory(history: ChatTurn[] | undefined): string {
@@ -590,7 +591,7 @@ async function generateQueryInternal(
     const result = await generateObject({
       model: google("gemini-2.5-flash"),
       temperature: 0,
-      maxTokens: 450,
+      maxTokens: 900,
       system: `You are a PostgreSQL query generator for "${source.label}".
 
     Allowed table schema(s):
@@ -610,14 +611,15 @@ async function generateQueryInternal(
       4) requesting a disallowed DDL/DCL operation (or writes when read-only above).
 
     SQL QUALITY RULES:
-    - For text matching, use case-insensitive comparisons (ILIKE). Preserve units and null semantics.
+    - For text matching and category filters (e.g. industry, country, city, genre, language, type), ALWAYS use case-insensitive pattern matching (ILIKE '%term%'), never exact = with guessed casing. Preserve units and null semantics.
     - Use ONLY exact column names from the schema above and respect their SQL types (TEXT vs BOOLEAN vs numeric). Wrap any table or column name with uppercase letters, spaces, or hyphens in double quotes (exact match to the schema).
-    - For INSERT statements, supply all NOT NULL columns listed in the schema (if the user omits a required text column, use 'Not specified'; leave nullable columns NULL unless specified; omit SERIAL PRIMARY KEY id columns).
+    - For INSERT statements, supply all NOT NULL columns listed in the schema (if the user omits a required text column, use 'Not specified'; leave nullable columns NULL unless specified; omit SERIAL PRIMARY KEY id columns). Trim whitespace and use standard category casing (e.g. 'Fintech', 'Artificial intelligence').
     - For DELETE/UPDATE of top-N or bottom-N rows, NEVER filter with WHERE metric_col IN (SELECT metric_col ... LIMIT N) because tied values delete/update far more than N rows. Always filter by the unique row identifier: use id if the table has one, otherwise ALWAYS use PostgreSQL's built-in hidden ctid column (every PostgreSQL table has ctid automatically), e.g. WHERE ctid IN (SELECT ctid FROM table WHERE ... ORDER BY col ASC LIMIT N). Never reject a DELETE/UPDATE just because a table has no id or primary key column.
     - For DELETE/UPDATE of duplicates on tables without an id column, use a subquery with ctid and ROW_NUMBER() OVER (...).
     - In PostgreSQL, split delimited text columns with unnest(string_to_array(column_name, delimiter)) (never UNSTRING_SPLIT or STRING_SPLIT).
     - Guard divisions against zero with NULLIF(divisor, 0).
     - Return all matching rows without adding an arbitrary row limit unless the user explicitly asks for a specific limit (e.g. "top 10", "first 25").
+    - For simple browse or filter requests (e.g. "show all", "show fintech companies") without aggregation or an explicit sort order, use SELECT * without adding an arbitrary ORDER BY or LIMIT.
     - For broad requests like "show all", "list all", "show data", or "preview" that don't name a specific table:
       • If multiple tables are active and linked by foreign keys, return a unified LEFT JOIN across them.
       • Otherwise, return SELECT * FROM the first active table.
@@ -768,9 +770,11 @@ async function executeValidatedSqlInternal(
             ? "One of the referenced columns does not exist in this table."
             : pgCode === "42702"
               ? "A column reference was ambiguous across joined tables."
-              : pgCode === "42883"
-                ? "The generated SQL used an unsupported operator or type. Try rephrasing."
-                : "The generated SQL had a syntax error. Try rephrasing.";
+              : pgCode === "42803"
+                ? "A column was missing from GROUP BY or used incorrectly with an aggregate function."
+                : pgCode === "42883"
+                  ? "The generated SQL used an unsupported operator or type. Try rephrasing."
+                  : "The generated SQL had a syntax error. Try rephrasing.";
       throw new RecoverableSqlError(pgCode, pgMessage, userMsg);
     }
     throw new GuardrailError(
@@ -813,7 +817,7 @@ async function repairSqlWithAi(
     const res = await generateObject({
       model: google("gemini-2.5-flash"),
       temperature: 0,
-      maxTokens: 450,
+      maxTokens: 900,
       system: `You are a PostgreSQL debugger for "${source.label}". Fix the broken SQL query using the exact schema and error message provided.
 
     Allowed table schema(s):
