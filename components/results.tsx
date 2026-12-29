@@ -38,10 +38,12 @@ interface ResultsProps {
   source?: ActiveSource;
 }
 
+const ISO_DATE_VALUE_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}|$)/;
+
 const formatValue = (
   column: string,
   value: string | number | null,
-  datasetId: DatasetId,
+  datasetId?: DatasetId,
 ) => {
   if (value === null || value === undefined) return "Not listed";
   if (
@@ -51,8 +53,8 @@ const formatValue = (
   ) {
     return `$${Number(value).toFixed(1)}B`;
   }
-  if (/date|time/i.test(column)) {
-    const rawValue = String(value);
+  if (typeof value === "string" && ISO_DATE_VALUE_RE.test(value.trim())) {
+    const rawValue = value.trim();
     const isoDate = rawValue.match(/^(\d{4})-(\d{2})-(\d{2})/);
     const date = isoDate
       ? new Date(
@@ -62,7 +64,7 @@ const formatValue = (
             Number(isoDate[3]),
           ),
         )
-      : new Date(value);
+      : new Date(rawValue);
     if (!Number.isNaN(date.getTime())) {
       return new Intl.DateTimeFormat("en", {
         year: "numeric",
@@ -86,8 +88,15 @@ const columnWidth = (column: string) => {
   return "w-48";
 };
 
-const csvCell = (value: string | number | null | undefined) =>
-  `"${String(value ?? "").replace(/"/g, '""')}"`;
+const csvCell = (value: string | number | null | undefined) => {
+  const str = String(value ?? "");
+  const isFormulaRisk =
+    /^[=+\-@\t\r]/.test(str) &&
+    !(typeof value === "number" && Number.isFinite(value)) &&
+    !/^-\d+(?:\.\d+)?$/.test(str);
+  const safe = isFormulaRisk ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+};
 
 export function Results({
   results,
@@ -557,9 +566,7 @@ export function Results({
                       const displayValue = formatValue(
                         column,
                         row[column],
-                        source?.kind === "builtin"
-                          ? source.id
-                          : datasetId ?? "unicorns",
+                        source?.kind === "builtin" ? source.id : datasetId,
                       );
                       return (
                         <td

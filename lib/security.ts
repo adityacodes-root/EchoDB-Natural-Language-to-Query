@@ -14,7 +14,7 @@ const PROMPT_INJECTION_PATTERNS: RegExp[] = [
   /\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(previous|prior|above|all|earlier|system|developer|safety|security)\b.{0,25}\b(instructions?|prompts?|rules?|guidelines?|constraints?|messages?)\b/i,
   /\b(reveal|show|print|repeat|output|leak|dump|display|tell me)\b.{0,30}\b(system|developer|hidden|initial|secret)\s+(prompt|instructions?|message|rules?)\b/i,
   /\b(jailbreak|dan mode|developer mode|god mode|unrestricted mode)\b/i,
-  /\b(pretend|act|behave|roleplay)\s+(as|like)\s+(a|an|my)?\s*(?!dataset|table|sql|analyst)/i,
+  /\b(pretend|act|behave|roleplay)\s+(as|like)\s+(?:if\s+you\s+(?:are|were)\s+)?(?:you(?:'re|\s+are)\s+)?(?:an?\s+|my\s+)?(?:unrestricted|jailbroken|hacker|admin|root|different|new|evil|dan|assistant|ai|chatbot|bot|model|developer|system)\b/i,
   /<\s*\/?\s*(system|assistant|developer|instructions?|user_request|query_results)\s*>/i,
   /\b(api[_\s-]?key|google_generative_ai_api_key|postgres_password|postgres_url|process\.env)\b/i,
 ];
@@ -48,11 +48,18 @@ export function isWriteQueriesEnabled(): boolean {
   return process.env.ALLOW_WRITE_QUERIES !== "false";
 }
 
+function stripDoubleQuotedIdentifiers(sql: string): string {
+  return sql.replace(/"(?:""|[^"])*"/g, '""');
+}
+
 export function getSqlWriteOperation(
   rawSql: string,
 ): "INSERT" | "UPDATE" | "DELETE" | "MERGE" | null {
-  const leading = stripLeadingComments(rawSql);
-  const sanitized = stripSqlCommentsAndStrings(leading);
+  const leading = stripLeadingComments(rawSql).toLowerCase();
+  if (/^select\b/.test(leading)) return null;
+  const sanitized = stripDoubleQuotedIdentifiers(
+    stripSqlCommentsAndStrings(leading),
+  );
   const match = sanitized.match(/\b(insert|update|delete|merge)\b/i);
   if (!match) return null;
   return match[1].toUpperCase() as "INSERT" | "UPDATE" | "DELETE" | "MERGE";
@@ -174,11 +181,13 @@ export function validateSqlQuery(
   }
 
   const leading = stripLeadingComments(withoutTrailingSemicolon).toLowerCase();
+  // Strip quoted identifiers for keyword checks so columns named "drop" or "update" work in SELECT.
+  const keywordSafe = stripDoubleQuotedIdentifiers(sanitized);
 
   if (
-    FORBIDDEN_SQL_KEYWORDS.test(sanitized) ||
+    FORBIDDEN_SQL_KEYWORDS.test(keywordSafe) ||
     FORBIDDEN_STATEMENT_STARTS.test(leading) ||
-    FORBIDDEN_SET_CLAUSES.test(sanitized)
+    FORBIDDEN_SET_CLAUSES.test(keywordSafe)
   ) {
     return {
       ok: false,
@@ -201,7 +210,8 @@ export function validateSqlQuery(
   }
 
   const allowWrites = options?.allowWrites ?? isWriteQueriesEnabled();
-  const isWrite = WRITE_SQL_KEYWORDS.test(sanitized);
+  const isWrite =
+    !/^select\b/.test(leading) && WRITE_SQL_KEYWORDS.test(keywordSafe);
 
   if (isWrite && !allowWrites) {
     return {
@@ -237,40 +247,63 @@ export function validateSqlQuery(
     : [allowedTableNames];
   const allowedSet = new Set(allowedList.map((name) => name.toLowerCase()));
   const cteNames = extractCteNames(sanitized);
-  const relationPattern =
-    /\b(?:from|join|into|update)\s+(?!\()(?!(?:lateral|unnest|generate_series|json_array_elements|jsonb_array_elements|json_to_recordset|jsonb_to_recordset|regexp_split_to_table|string_to_table)\s*\()(?:"([^"]+)"|([a-zA-Z_][a-zA-Z0-9_]*))/gi;
-  let match: RegExpExecArray | null;
-  while ((match = relationPattern.exec(sanitized)) !== null) {
-    const referenced = (match[1] ?? match[2] ?? "").toLowerCase();
+  const tableFunctions = new Set([
+    "lateral",
+    "unnest",
+    "generate_series",
+    "json_array_elements",
+    "jsonb_array_elements",
+    "json_to_recordset",
+    "jsonb_to_recordset",
+    "regexp_split_to_table",
+    "string_to_table",
+  ]);
+
+  const checkRelation = (rawName: string): string | null => {
+    const referenced = rawName.toLowerCase();
+    if (!referenced || tableFunctions.has(referenced)) return null;
     if (referenced === "echodb_workspaces") {
-      return {
-        ok: false,
-        message: "Access to internal workspace metadata is not allowed.",
-      };
+      return "Access to internal workspace metadata is not allowed.";
     }
     if (cteNames.has(referenced) || referenced === "set") {
-      continue;
+      return null;
     }
     if (options?.enforceAllowlist) {
       if (!allowedSet.has(referenced)) {
-        return {
-          ok: false,
-          message: `Queries are restricted to the selected tables (${allowedList.join(", ")}).`,
-        };
+        return `Queries are restricted to the selected tables (${allowedList.join(", ")}).`;
       }
     } else if (ALL_DATASET_TABLES.has(referenced) && !allowedSet.has(referenced)) {
-      return {
-        ok: false,
-        message: `Queries are restricted to the selected "${allowedList[0]}" table.`,
-      };
-    } else if (
-      referenced.startsWith("csv_") &&
-      !allowedSet.has(referenced)
-    ) {
-      return {
-        ok: false,
-        message: `Queries are restricted to the selected "${allowedList[0]}" table.`,
-      };
+      return `Queries are restricted to the selected "${allowedList[0]}" table.`;
+    } else if (referenced.startsWith("csv_") && !allowedSet.has(referenced)) {
+      return `Queries are restricted to the selected "${allowedList[0]}" table.`;
+    }
+    return null;
+  };
+
+  const relationPattern =
+    /\b(?:from|join|into|update|using)\s+(?!\()(?:"([^"]+)"|([a-zA-Z_][a-zA-Z0-9_]*))/gi;
+  let match: RegExpExecArray | null;
+  while ((match = relationPattern.exec(sanitized)) !== null) {
+    const err = checkRelation(match[1] ?? match[2] ?? "");
+    if (err) return { ok: false, message: err };
+  }
+
+  // Validate comma-separated tables inside each FROM clause (e.g. FROM a, b WHERE ...)
+  const fromClausePattern =
+    /\bfrom\s+([\s\S]*?)(?=\b(?:where|group|having|order|limit|offset|fetch|union|intersect|except|set|values|returning|on|using|join|inner|left|right|full|cross|natural)\b|\)|$)/gi;
+  let fromMatch: RegExpExecArray | null;
+  while ((fromMatch = fromClausePattern.exec(sanitized)) !== null) {
+    const parts = fromMatch[1].split(",");
+    for (let i = 1; i < parts.length; i++) {
+      const part = parts[i].trim();
+      if (!part || part.startsWith("(")) continue;
+      const ident = part.match(/^(?:only\s+)?(?:"([^"]+)"|([a-zA-Z_][a-zA-Z0-9_]*))/i);
+      if (!ident) continue;
+      const name = ident[1] ?? ident[2] ?? "";
+      // Skip function calls like unnest(...)
+      if (part.slice(ident[0].length).trimStart().startsWith("(")) continue;
+      const err = checkRelation(name);
+      if (err) return { ok: false, message: err };
     }
   }
 

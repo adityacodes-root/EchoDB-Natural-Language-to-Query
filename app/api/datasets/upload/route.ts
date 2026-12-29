@@ -60,7 +60,22 @@ export async function POST(request: NextRequest) {
 
   let parsed;
   try {
-    const text = await file.text();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const sampleLen = Math.min(bytes.length, 4096);
+    for (let i = 0; i < sampleLen; i++) {
+      if (bytes[i] === 0) {
+        return NextResponse.json(
+          { error: "This file appears to be binary rather than a plain-text CSV." },
+          { status: 400 },
+        );
+      }
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      text = new TextDecoder("windows-1252").decode(bytes);
+    }
     parsed = parseAndInferCsv(text);
   } catch (error) {
     return NextResponse.json(

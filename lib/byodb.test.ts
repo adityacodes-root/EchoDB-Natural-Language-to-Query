@@ -37,10 +37,24 @@ test("parseAndInferCsv infers types, handles quotes/escapes, and sanitizes dupli
   assert.equal(parsed.rows[2][4], true);
 });
 
-test("parseAndInferCsv rejects unclosed quotes and header-only files", () => {
-  assert.throws(() => parseAndInferCsv('a,b\n"unclosed,1'));
-  assert.throws(() => parseAndInferCsv("a,b\n"));
+test("parseAndInferCsv rejects unclosed quotes, mismatched columns, and semicolon files", () => {
+  assert.throws(() => parseAndInferCsv('a,b\n"unclosed,1'), /row 2/);
+  assert.throws(() => parseAndInferCsv("a,b\n"), /at least one data row/);
+  assert.throws(() => parseAndInferCsv("a,b\n1,2,3"), /Row 2 has 3 columns, expected 2/);
+  assert.throws(() => parseAndInferCsv("a;b\n1;2"), /semicolon-separated/);
+  assert.throws(() => parseAndInferCsv("a\tb\n1\t2"), /tab-separated/);
   assert.equal(sanitizeIdentifier("123 Total $", "col"), "c_123_total");
+});
+
+test("parseAndInferCsv preserves leading zeros in IDs and keeps 'None' in TEXT columns", () => {
+  const csv = ["zip,note", "02138,None", "00701,Allergy free"].join("\n");
+  const parsed = parseAndInferCsv(csv);
+  assert.deepEqual(
+    parsed.fields.map((f) => f.sqlType),
+    ["TEXT", "TEXT"],
+  );
+  assert.equal(parsed.rows[0][0], "02138");
+  assert.equal(parsed.rows[0][1], "None");
 });
 
 test("AES-256-GCM external DB config cookie round-trips and rejects tampering", () => {
@@ -105,6 +119,20 @@ test("validateSqlQuery enforces multi-table allowlist for external DBs while all
       enforceAllowlist: true,
     }).ok,
     false,
+  );
+  assert.equal(
+    validateSqlQuery("SELECT * FROM orders, secrets", allowed, {
+      allowWrites: false,
+      enforceAllowlist: true,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateSqlQuery("SELECT * FROM orders o, customers c WHERE o.id = c.id", allowed, {
+      allowWrites: false,
+      enforceAllowlist: true,
+    }).ok,
+    true,
   );
   assert.equal(
     validateSqlQuery("SELECT * FROM csv_other_123", "csv_mine_456", {

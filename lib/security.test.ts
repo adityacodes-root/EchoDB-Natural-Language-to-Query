@@ -26,6 +26,7 @@ test("validateUserInput allows legitimate dataset queries", () => {
     "Show games where sales dropped after 2010",
     "Which repos have a code of conduct file?",
     "Compare valuations across India, China, and the United States.",
+    "Show startups that act like a bank in Europe",
   ];
   for (const q of queries) {
     const res = validateUserInput(q);
@@ -66,6 +67,14 @@ test("validateSqlQuery allows safe SELECT/WITH queries and avoids substring fals
   assert.equal(
     validateSqlQuery(
       "SELECT created_at, updated_at FROM ai_engineering_repos LIMIT 5",
+      "ai_engineering_repos",
+      { allowWrites: false },
+    ).ok,
+    true,
+  );
+  assert.equal(
+    validateSqlQuery(
+      'SELECT "update", "drop", "copy" FROM ai_engineering_repos LIMIT 5',
       "ai_engineering_repos",
       { allowWrites: false },
     ).ok,
@@ -177,6 +186,7 @@ test("workspace token signing verifies valid tokens and rejects tampering", () =
 
 test("write operation and missing WHERE detection work accurately", () => {
   assert.equal(getSqlWriteOperation("SELECT * FROM unicorns"), null);
+  assert.equal(getSqlWriteOperation('SELECT "update", "delete" FROM unicorns'), null);
   assert.equal(getSqlWriteOperation("INSERT INTO unicorns (company) VALUES ('A')"), "INSERT");
   assert.equal(getSqlWriteOperation("UPDATE unicorns SET valuation = 2 WHERE id = 1"), "UPDATE");
   assert.equal(getSqlWriteOperation("DELETE FROM unicorns"), "DELETE");

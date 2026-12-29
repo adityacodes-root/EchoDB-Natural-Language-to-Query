@@ -34,6 +34,8 @@ export function parseCsvText(text: string): string[][] {
   let row: string[] = [];
   let field = "";
   let inQuotes = false;
+  let quoteStartRow = 1;
+  let lineRow = 1;
 
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
@@ -47,6 +49,7 @@ export function parseCsvText(text: string): string[][] {
           inQuotes = false;
         }
       } else {
+        if (ch === "\n") lineRow += 1;
         field += ch;
       }
       continue;
@@ -54,11 +57,13 @@ export function parseCsvText(text: string): string[][] {
 
     if (ch === '"') {
       inQuotes = true;
+      quoteStartRow = lineRow;
     } else if (ch === ",") {
       row.push(field);
       field = "";
     } else if (ch === "\r" || ch === "\n") {
       if (ch === "\r" && input[i + 1] === "\n") i += 1;
+      lineRow += 1;
       row.push(field);
       field = "";
       if (row.some((cell) => cell.trim() !== "")) {
@@ -71,7 +76,9 @@ export function parseCsvText(text: string): string[][] {
   }
 
   if (inQuotes) {
-    throw new Error("CSV contains an unclosed quoted value.");
+    throw new Error(
+      `CSV contains an unclosed quoted value starting around row ${quoteStartRow}.`,
+    );
   }
 
   if (field.length > 0 || row.length > 0) {
@@ -119,8 +126,9 @@ function inferColumnType(samples: string[]): {
     };
   }
 
+  const hasLeadingZeros = nonEmpty.some((v) => /^[-+]?0\d+$/.test(v));
   const allInt = nonEmpty.every((v) => INT_RE.test(v.replace(/,/g, "")));
-  if (allInt) {
+  if (allInt && !hasLeadingZeros) {
     const fitsInt32 = nonEmpty.every((v) => {
       const n = Number(v.replace(/,/g, ""));
       return Number.isSafeInteger(n) && n >= -2147483648 && n <= 2147483647;
@@ -144,7 +152,7 @@ function inferColumnType(samples: string[]): {
     const norm = v.replace(/,/g, "");
     return FLOAT_RE.test(norm) && Number.isFinite(Number(norm));
   });
-  if (allFloat) {
+  if (allFloat && !hasLeadingZeros) {
     return {
       sqlType: "DOUBLE PRECISION",
       parse: (v) => {
@@ -185,9 +193,7 @@ function inferColumnType(samples: string[]): {
     sqlType: "TEXT",
     parse: (v) => {
       const t = v.trim();
-      return t === "" || ["null", "na", "n/a"].includes(t.toLowerCase())
-        ? null
-        : t;
+      return t === "" || t.toLowerCase() === "null" ? null : t;
     },
   };
 }
@@ -209,6 +215,19 @@ export function parseAndInferCsv(text: string): ParsedCsv {
   }
 
   const headers = allRows[0];
+  if (headers.length === 1) {
+    const header = headers[0] ?? "";
+    if (header.includes("\t")) {
+      throw new Error(
+        "This file appears to be tab-separated. Please export it as a comma-separated (.csv) file.",
+      );
+    }
+    if (header.includes(";")) {
+      throw new Error(
+        "This file appears to be semicolon-separated. Please export it as a comma-separated (.csv) file.",
+      );
+    }
+  }
   if (headers.length > MAX_CSV_COLUMNS) {
     throw new Error(`CSV cannot exceed ${MAX_CSV_COLUMNS} columns.`);
   }
@@ -216,6 +235,15 @@ export function parseAndInferCsv(text: string): ParsedCsv {
   const dataRows = allRows.slice(1);
   if (dataRows.length > MAX_CSV_ROWS) {
     throw new Error(`CSV cannot exceed ${MAX_CSV_ROWS.toLocaleString()} rows.`);
+  }
+
+  const expectedCols = headers.length;
+  for (let i = 0; i < dataRows.length; i++) {
+    if (dataRows[i].length !== expectedCols) {
+      throw new Error(
+        `Row ${i + 2} has ${dataRows[i].length} columns, expected ${expectedCols}. Check for unquoted commas or missing values.`,
+      );
+    }
   }
 
   const columns = makeUniqueColumns(headers);
