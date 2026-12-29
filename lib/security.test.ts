@@ -91,6 +91,7 @@ test("validateSqlQuery blocks stacked statements, DDL/DCL, system catalogs, dang
     "DROP TABLE pokemon_stats",
     "TRUNCATE TABLE pokemon_stats",
     "SELECT pg_sleep(10)",
+    'SELECT "pg_sleep"(10)',
     "SELECT * FROM pg_shadow",
     "SELECT * FROM information_schema.tables",
     "SELECT * FROM unicorns LIMIT 5",

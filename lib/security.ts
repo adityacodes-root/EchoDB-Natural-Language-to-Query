@@ -39,7 +39,7 @@ const FORBIDDEN_SET_CLAUSES =
 const WRITE_SQL_KEYWORDS = /\b(insert|update|delete|merge)\b/i;
 
 const FORBIDDEN_FUNCTIONS =
-  /\b(pg_sleep|pg_sleep_for|pg_sleep_until|pg_read_file|pg_read_binary_file|pg_write_file|pg_ls_dir|pg_ls_logdir|pg_ls_waldir|pg_stat_file|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|lo_import|lo_export|lo_unlink|dblink|dblink_exec|dblink_connect|set_config|current_setting|query_to_xml)\s*\(/i;
+  /\b(pg_sleep|pg_sleep_for|pg_sleep_until|pg_read_file|pg_read_binary_file|pg_write_file|pg_ls_dir|pg_ls_logdir|pg_ls_waldir|pg_stat_file|pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|lo_import|lo_export|lo_unlink|dblink|dblink_exec|dblink_connect|set_config|current_setting|query_to_xml)"?\s*\(/i;
 
 const FORBIDDEN_SYSTEM_RELATIONS =
   /\b(pg_catalog|information_schema|pg_shadow|pg_authid|pg_roles|pg_user|pg_settings|pg_tables|pg_class|pg_proc|pg_stat_activity|pg_database|pg_namespace|pg_extension)\b/i;
@@ -265,7 +265,11 @@ export function validateSqlQuery(
     if (referenced === "echodb_workspaces") {
       return "Access to internal workspace metadata is not allowed.";
     }
-    if (cteNames.has(referenced) || referenced === "set") {
+    if (
+      cteNames.has(referenced) ||
+      referenced === "set" ||
+      referenced === "from"
+    ) {
       return null;
     }
     if (options?.enforceAllowlist) {
@@ -288,19 +292,69 @@ export function validateSqlQuery(
     if (err) return { ok: false, message: err };
   }
 
-  // Validate comma-separated tables inside each FROM clause (e.g. FROM a, b WHERE ...)
-  const fromClausePattern =
-    /\bfrom\s+([\s\S]*?)(?=\b(?:where|group|having|order|limit|offset|fetch|union|intersect|except|set|values|returning|on|using|join|inner|left|right|full|cross|natural)\b|\)|$)/gi;
-  let fromMatch: RegExpExecArray | null;
-  while ((fromMatch = fromClausePattern.exec(sanitized)) !== null) {
-    const parts = fromMatch[1].split(",");
-    for (let i = 1; i < parts.length; i++) {
-      const part = parts[i].trim();
+  // Track parenthesis depth so commas inside table functions (e.g. generate_series(1, 5))
+  // don't cut off scanning before subsequent comma-joined tables.
+  const fromClauseEndRe =
+    /^(?:where|group|having|order|limit|offset|fetch|union|intersect|except|set|values|returning|on|using|join|inner|left|right|full|cross|natural)\b/i;
+  const fromStartRe = /\bfrom\s+/gi;
+  let fromStart: RegExpExecArray | null;
+  while ((fromStart = fromStartRe.exec(sanitized)) !== null) {
+    let i = fromStart.index + fromStart[0].length;
+    let depth = 0;
+    let inQuotes = false;
+    let segment = "";
+    const segments: string[] = [];
+
+    while (i < sanitized.length) {
+      const ch = sanitized[i];
+      if (inQuotes) {
+        segment += ch;
+        if (ch === '"') inQuotes = false;
+        i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        inQuotes = true;
+        segment += ch;
+        i += 1;
+        continue;
+      }
+      if (ch === "(") {
+        depth += 1;
+        segment += ch;
+        i += 1;
+        continue;
+      }
+      if (ch === ")") {
+        if (depth === 0) break;
+        depth -= 1;
+        segment += ch;
+        i += 1;
+        continue;
+      }
+      if (depth === 0) {
+        if (ch === ",") {
+          segments.push(segment);
+          segment = "";
+          i += 1;
+          continue;
+        }
+        const prev = i > 0 ? sanitized[i - 1] : " ";
+        if (!/[a-zA-Z0-9_]/.test(prev) && fromClauseEndRe.test(sanitized.slice(i))) {
+          break;
+        }
+      }
+      segment += ch;
+      i += 1;
+    }
+    if (segment.trim()) segments.push(segment);
+
+    for (let s = 1; s < segments.length; s++) {
+      const part = segments[s].trim();
       if (!part || part.startsWith("(")) continue;
       const ident = part.match(/^(?:only\s+)?(?:"([^"]+)"|([a-zA-Z_][a-zA-Z0-9_]*))/i);
       if (!ident) continue;
       const name = ident[1] ?? ident[2] ?? "";
-      // Skip function calls like unnest(...)
       if (part.slice(ident[0].length).trimStart().startsWith("(")) continue;
       const err = checkRelation(name);
       if (err) return { ok: false, message: err };

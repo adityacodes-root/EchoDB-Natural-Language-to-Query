@@ -128,6 +128,13 @@ test("validateSqlQuery enforces multi-table allowlist for external DBs while all
     false,
   );
   assert.equal(
+    validateSqlQuery("SELECT * FROM orders, generate_series(1, 5) AS n, secrets", allowed, {
+      allowWrites: false,
+      enforceAllowlist: true,
+    }).ok,
+    false,
+  );
+  assert.equal(
     validateSqlQuery("SELECT * FROM orders o, customers c WHERE o.id = c.id", allowed, {
       allowWrites: false,
       enforceAllowlist: true,

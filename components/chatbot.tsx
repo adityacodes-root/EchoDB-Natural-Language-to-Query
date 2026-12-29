@@ -50,6 +50,7 @@ export const Chatbot = ({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const pendingOpenRef = useRef(false);
 
   const builtin =
     source?.kind === "builtin"
@@ -71,6 +72,14 @@ export const Chatbot = ({
   const sourceRef = source ? toSourceRef(source) : datasetId ?? "unicorns";
 
   useEffect(() => {
+    if (
+      pendingOpenRef.current &&
+      messages.length > 0 &&
+      messages[messages.length - 1].pendingWrite
+    ) {
+      setOpenSqlIndex(messages.length - 1);
+      pendingOpenRef.current = false;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
 
@@ -161,6 +170,9 @@ export const Chatbot = ({
 
     try {
       const response = await handleChatbotQuery(question, sourceRef, history);
+      if (response.pendingWrite) {
+        pendingOpenRef.current = true;
+      }
       setMessages((current) => [
         ...current,
         {
@@ -171,9 +183,6 @@ export const Chatbot = ({
           ...(response.pendingWrite ? { pendingWrite: response.pendingWrite } : {}),
         },
       ]);
-      if (response.pendingWrite) {
-        setOpenSqlIndex(messages.length + 1);
-      }
     } catch (error) {
       console.error("Failed to answer data question:", error);
       setMessages((current) => [

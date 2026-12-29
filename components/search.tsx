@@ -43,13 +43,24 @@ export function Search({
           disabled={loading}
         />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 px-3 py-3 sm:px-4">
-          <p className="hidden text-xs text-muted-foreground sm:block">
-            <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd>
-            <span className="ml-1.5">to run</span>
-            <span className="mx-2 text-border">·</span>
-            <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Shift + Enter</kbd>
-            <span className="ml-1.5 hidden sm:inline">for a new line</span>
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <p className="hidden sm:block">
+              <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Enter</kbd>
+              <span className="ml-1.5">to run</span>
+              <span className="mx-2 text-border">·</span>
+              <kbd className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px]">Shift + Enter</kbd>
+              <span className="ml-1.5 hidden sm:inline">for a new line</span>
+            </p>
+            {inputValue.length >= 400 && (
+              <span
+                className={`font-mono text-[10px] tabular-nums ${
+                  inputValue.length >= 500 ? "text-destructive" : "text-muted-foreground"
+                }`}
+              >
+                {inputValue.length}/500
+              </span>
+            )}
+          </div>
           <Button
             type="button"
             onClick={() => handleSubmit()}

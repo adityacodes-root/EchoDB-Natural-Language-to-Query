@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   Eye,
   Loader2,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Trash2,
@@ -31,6 +32,7 @@ import {
   generateQuery,
   getDatasetWorkspaceStatus,
   listCustomSources,
+  refreshExternalSchema,
   resetDatasetWorkspace,
   runGenerateSQLQuery,
 } from "./actions";
@@ -168,6 +170,7 @@ export default function Page() {
   const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
   const [workspaceModified, setWorkspaceModified] = useState(false);
   const [resettingWorkspace, setResettingWorkspace] = useState(false);
+  const [refreshingSchema, setRefreshingSchema] = useState(false);
   const requestId = useRef(0);
 
   const builtinDataset =
@@ -314,7 +317,43 @@ export default function Page() {
     }
   };
 
+  const handleRefreshSchema = async () => {
+    if (refreshingSchema || activeSource.kind !== "postgres") return;
+    setRefreshingSchema(true);
+    try {
+      const outcome = await refreshExternalSchema();
+      if (!outcome.ok) {
+        toast.error(outcome.error);
+        return;
+      }
+      const tables = outcome.tables;
+      const availableNames = new Set(tables.map((t) => t.tableName));
+      setExternalConnection((current) =>
+        current ? { ...current, tables } : current,
+      );
+      setActiveSource((current) => {
+        if (current.kind !== "postgres") return current;
+        const kept = current.selectedTables.filter((name) =>
+          availableNames.has(name),
+        );
+        return {
+          ...current,
+          tables,
+          selectedTables:
+            kept.length > 0 ? kept : tables.slice(0, 10).map((t) => t.tableName),
+        };
+      });
+      toast.success(`Schema refreshed (${tables.length} ${tables.length === 1 ? "table" : "tables"}).`);
+    } catch {
+      toast.error("Could not refresh the database schema.");
+    } finally {
+      setRefreshingSchema(false);
+    }
+  };
+
   const handleToggleExternalTable = (tableName: string) => {
+    requestId.current += 1;
+    setLoading(false);
     setActiveSource((current) => {
       if (current.kind !== "postgres") return current;
       const isSelected = current.selectedTables.includes(tableName);
@@ -330,6 +369,10 @@ export default function Page() {
   };
 
   const handleSelectChange = (value: string) => {
+    // Invalidate any in-flight request from the previous dataset
+    requestId.current += 1;
+    setLoading(false);
+    setChartLoading(false);
     if (value.startsWith("builtin:")) {
       const id = value.slice("builtin:".length);
       if (isDatasetId(id)) {
@@ -417,7 +460,7 @@ export default function Page() {
       setColumns(result.length > 0 ? Object.keys(result[0]) : []);
       setLoading(false);
 
-      if (result.length > 0) {
+      if (result.length >= 2) {
         setChartLoading(true);
         try {
           const generation = await generateChartConfig(
@@ -480,12 +523,12 @@ export default function Page() {
     const currentRequestId = ++requestId.current;
     const question = submittedQuestion || "Custom SQL query";
     clearExistingData();
+    setActiveQuery(trimmed);
     setSubmitted(true);
     setSubmittedQuestion(question);
 
     const writeOp = getSqlWriteOperation(trimmed);
     if (writeOp) {
-      setActiveQuery(trimmed);
       setPendingWrite({
         sql: trimmed,
         operation: writeOp,
@@ -690,32 +733,48 @@ export default function Page() {
                           ? `Active tables (${activeSource.selectedTables.length} of ${activeSource.tables.length})`
                           : "PostgreSQL table"}
                       </p>
-                      {activeSource.kind === "postgres" &&
-                        activeSource.tables.length > 1 && (
+                      {activeSource.kind === "postgres" && (
+                        <div className="flex shrink-0 items-center gap-2">
                           <button
                             type="button"
-                            onClick={() =>
-                              setActiveSource((current) => {
-                                if (current.kind !== "postgres") return current;
-                                const allSelected =
-                                  current.selectedTables.length ===
-                                  current.tables.length;
-                                return {
-                                  ...current,
-                                  selectedTables: allSelected
-                                    ? [current.tables[0].tableName]
-                                    : current.tables.map((t) => t.tableName),
-                                };
-                              })
-                            }
-                            className="text-[10px] font-medium text-primary hover:underline"
+                            onClick={handleRefreshSchema}
+                            disabled={refreshingSchema}
+                            title="Refresh schema from database"
+                            aria-label="Refresh schema"
+                            className="text-muted-foreground hover:text-primary disabled:opacity-50"
                           >
-                            {activeSource.selectedTables.length ===
-                            activeSource.tables.length
-                              ? "Only first"
-                              : "Select all"}
+                            <RefreshCw
+                              className={`h-3 w-3 ${refreshingSchema ? "animate-spin" : ""}`}
+                              aria-hidden="true"
+                            />
                           </button>
-                        )}
+                          {activeSource.tables.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActiveSource((current) => {
+                                  if (current.kind !== "postgres") return current;
+                                  const allSelected =
+                                    current.selectedTables.length ===
+                                    current.tables.length;
+                                  return {
+                                    ...current,
+                                    selectedTables: allSelected
+                                      ? [current.tables[0].tableName]
+                                      : current.tables.map((t) => t.tableName),
+                                  };
+                                })
+                              }
+                              className="text-[10px] font-medium text-primary hover:underline"
+                            >
+                              {activeSource.selectedTables.length ===
+                              activeSource.tables.length
+                                ? "Only first"
+                                : "Select all"}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                     {activeSource.kind === "postgres" ? (
                       <div

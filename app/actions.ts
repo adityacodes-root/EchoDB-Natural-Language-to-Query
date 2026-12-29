@@ -451,6 +451,25 @@ export const disconnectExternalPostgres = async () => {
   return { disconnected: true };
 };
 
+export const refreshExternalSchema = async (): Promise<
+  { ok: true; tables: ExternalTableInfo[] } | ActionFailure
+> => {
+  try {
+    await enforceRateLimit("meta");
+    const config = await readExternalConfig();
+    if (!config) {
+      return { ok: false, error: "No external PostgreSQL database is connected." };
+    }
+    const tables = await introspectExternalDatabase(config, { bypassCache: true });
+    if (tables.length === 0) {
+      return { ok: false, error: "No tables or views were found in the public schema." };
+    }
+    return { ok: true, tables };
+  } catch (error) {
+    return toActionFailure(error, "Could not refresh the database schema.");
+  }
+};
+
 export const getDatasetWorkspaceStatus = async (datasetId: DatasetId) => {
   const dataset = getDataset(datasetId);
   const schemaName = await readWorkspaceSchema();
