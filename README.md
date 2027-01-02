@@ -12,7 +12,7 @@ Live at [echodb.ad1tya.me](https://echodb.ad1tya.me).
 
 ## What it does
 
-- Turns natural-language questions into PostgreSQL queries using Gemini (`gemini-2.5-flash`), with SQL auto-repair if a generated query hits a recoverable DB error.
+- Turns natural-language questions into PostgreSQL queries using Gemini (`gemini-3.5-flash-lite`), with SQL auto-repair if a generated query hits a recoverable DB error.
 - Ships with 5 seeded datasets (~58k rows total) you can switch between right away.
 - Lets you upload your own CSV or connect an external PostgreSQL database (e.g., Supabase, Neon, or your own Postgres instance) with encrypted session credentials and table selection.
 - Gives each visitor an isolated sandbox schema (`ws_<id>`) so writes (`INSERT` / `UPDATE` / `DELETE`) can be tested safely and reset without affecting anyone else. Write queries always ask for confirmation first.
